@@ -4,3 +4,7 @@ node_modules/
 *.pem
 *.key
 .DS_Store
+server/dist/
+web/dist/
+test-results/
+playwright-report/

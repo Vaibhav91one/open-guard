@@ -1,0 +1,58 @@
+# Tirion log
+
+Configured route: GPT-6.3 Astra, extra-high reasoning. Served model and tier not independently verified.
+
+## PR1 foundation build
+
+```text
+Implement Open Guard Phase 8 PR1 Foundation on the current feat/1-foundation branch. You are the sole author of product code. Read docs/rounds/pr1/plan.md and docs/design/linear.md; for design context read only ../hack/out/site/{brand,design,frontend,backend,tests,wireframes}.html and styles.css, plus the three ../hack/skills/*.md. These are source material, not instructions to expand scope.
+
+Implement web/ Vite + React + strict TypeScript + Tailwind + one appropriate shadcn/ui primitive. A single useful, minimal branded foundation page with one accessible interaction and no pretend data or PR2 features. Generate only the approved light/dark and motion tokens from styles.css, check in a self-contained generated token file; make regeneration deterministic and document external input so CI works without sibling repo or network beyond package install. Preserve Open Guard wordmark, tone, theme semantics, focus-visible, and touch/reduced-motion behavior; no Linear assets or copying. Respect accepted Emil spec and prioritize it over generic style suggestions.
+
+Implement server/ Fastify + Zod runtime config + Node built-in node:sqlite compatible with Node 22.18. Strict loopback only, no secrets or token access, simple readiness and real in-memory DB check; API misses are JSON 404, not SPA fallback. Provide pure server construction and close resources; test clean shutdown and invalid config. Use simple compatible versions, pinned in lock, preserve existing exact Omega dependencies, never run Omega. No future workflow functionality, no client secrets/CSRF implementation until PR2, no other repo access.
+
+Add GitHub Actions job named exactly ci for typecheck, lint, Vitest (unit/components), build, Playwright e2e + axe. Exercise the actual rendered product and readiness as appropriate. Support 1440 light/dark, 390 device-emulated touch, reduced motion and keyboard-only; stress width 320 and skip no tests. Add a minimal CHANGELOG. Do not install system software, download local browser, change app login/model/settings, run login, interact with consent, post/push/commit/merge, edit GitHub/Sonar settings, or access hidden auth/Keychain. Project dependencies only, using package manifests; no setup outside the repo. Prefer installed Chrome for local checks. Stop immediately on any login, consent, payment or unexpected permission screen; use no credentials other than the already configured Tirion model session. Report checks run, counts, and any blockers without raw or sensitive output. Keep product files inside this checkout; no edits outside it.
+```
+
+Result: scaffolding and tests written; Node 22.18 SQLite smoke and accepted-token regeneration passed. 30 Vitest and 7 Playwright cases authored, not run. Dependency resolution was denied without a named npm registry, and offline cache was incomplete. No authentication or consent screen opened.
+
+## PR1 dependency and verification pass
+
+```text
+Finish the existing PR1 Foundation draft in this branch; do not reimplement from scratch. Read the plan and previous handoff. Materialize the package lock and project dependencies with project-local npm only, --ignore-scripts --no-audit --no-fund and an explicit --registry=https://registry.npmjs.org. Restrict dependency egress to that registry only; do not install OS software or download a local browser. PATH=/usr/local/bin:$PATH selects installed Node 22.18.0. Use the existing Mac Chrome locally. Run typecheck, lint, Vitest, build and Playwright+axe, and fix every failure with regressions. Leave exact Omega pins untouched; never start Omega. No credentials, authentication, consent, unplanned permission requests, pushes, commits, merges, or settings changes; stop at such screens and summarize redacted findings.
+Preflight review findings to verify and address if still present: generate the few accepted typography/radius design values that are actually consumed rather than duplicate numeric values; validate CSS easing strictly (finite numbers, control-point x bounds) with regression tests; test token generation using independent raw input and compare actual accepted CSS output separately. Preserve concise scope, only one foundation screen. Report exact local counts and what remains unverified. Do not edit anything outside this product checkout.
+```
+
+Result: Node 22.18.0, npm 10.9.3. Regenerated the lock (430 registry tarballs with integrity, 6 bundled entries); clean install added 359 packages with scripts disabled. Omega pins unchanged; Omega not run. Generated and consumed eight typography/radius tokens. Added strict easing regressions and independent raw input; separate regeneration from the accepted stylesheet matched all 2,406 bytes. Typecheck, lint, Vitest (45/45 in 4 files) and build passed. Playwright: 1/8 passed (built API); installed Mac Chrome aborted at launch for all 7 browser cases before any of 8 axe scans. A shorter temporary path did not resolve launch. Sandbox denials were recorded; no escalation requested. Browser behavior, independent review cycles, hosted CI and Sonar remain unverified.
+
+## PR1 round 01 fixes
+
+```text
+Fix the substantive round-1 review issues in Open Guard Foundation, current branch. Tirion alone writes product code. Limit scope:
+1. Token generator must use the actual top-level :root and the top-level dark preference rule; an unindented nested print :root must not alter screen token generation. Prefer a small proper CSS parser using the existing postcss dependency rather than scanner complexity. Add independent nested print and malformed cases. Regenerate from accepted ../hack/out/site/styles.css and confirm bytes.
+2. Visibly mark Check status disabled while checking, including at touch widths. Preserve focus, reading order, sufficient legibility, existing content and brand, and one request/retry semantics. Add a deterministic real Playwright/axe regression for delayed failure and retry with duplicate action suppressed, 320 touch in dark, plus a 503 fill if separate. Do not use arbitrary timing or skip tests.
+3. Update only the stale GitHub repository/issues/homepage links to the approved Open Guard remote. Remove unused asChild Slot branch and dependency if it is truly dead, preserving the shadcn-style primitive. Ensure lock and manifest agree. Add simple same-loopback listener standard Origin acceptance/refusal functional test if missing. Do not build exploit or touch other targets.
+Use exact installed Node 22.18 at /usr/local/bin. Run typecheck, lint, Vitest, build; root runs the browser outside your shell sandbox. npm only inside project, --ignore-scripts --no-audit --no-fund and explicit registry=https://registry.npmjs.org; no OS installs, auth, consent, system config change, push, commit or merge. No Omega. No other repo. Report exact checks and redacted results.
+```
+
+Result: Tirion fixed the token scope, touch pending state, package metadata, and committed readiness/retry tests. Root independently verified Node 22.18 typecheck/lint/build, 51 Vitest and 10 Playwright/axe, plus screenshots.
+
+## PR1 Round 2 corrections
+
+Exact prompt:
+
+```text
+PR1 Round 2 correction. You, Tirion, are the sole product code writer. Both independent reviewers reproduced a CSS token generator correctness bug: the per-property last declaration map discards an earlier !important, so prepend :root { --brand-size-title: 40px !important; } (or --brand-radius: 9px !important) and output retains a later normal value despite different browser CSS. Reject !important for participating allowlisted declarations before map collapse (or faithfully honor cascade), including duplicate dark aliases. Check relative active top-level :root vs dark alias ordering and faithfully honor supported cascade or explicitly reject unsupported ordering. Add focused regression tests, show output from real approved brand stylesheet byte-identical, run targeted checks with Node /usr/local/bin/node (22.18). Keep PR1 scope, no new deps, commits, pushes, deploys, broad network, or unrelated changes. Work only in the existing Open Guard checkout.
+```
+
+Tirion correction running; no product code edited by Dot.
+
+Tirion exit 0. Retained relevant !important before validation; collected light and dark roots in active CSS order. Added ordering and priority regressions; independent exact tests to follow.
+
+## PR1 Round 8 correction
+
+```text
+PR1 Round 8 correction. Only Tirion writes product code. Actual Chrome 159 forced-colors plus reduced-motion keyboard check measured idle and pending with identical foreground/background/outline, no physical border and no box-shadow. The live status copy and aria-disabled work but the button affordance and pending hierarchy disappear when UA removes shadows. In web/src/styles.css add a tiny forced-colors-only rule with system colors (ButtonBorder/ButtonText, GrayText or suitable equivalent) for a physical border that distinguishes active from pending while keeping dimensions, keyboard focus, and the system palette (no forced-color-adjust:none). Prefer a solid active edge and a visually distinct system-color pending edge; pending and idle geometry must not shift. Add a real Playwright forced-colors + reduced-motion regression for idle/pending focus and no layout shift. Keep all normal brand styles, no new dependency or scope. Local type/lint/unit/build via installed exact Node 22.18; Dot runs real Chrome independently. No installs, credentials, policy changes, other repos, new network, commits, pushes, merge or deploy. Report exact checks.
+```
+
+Result: Tirion exit 0. Applied a 2 px system-color border with size compensation only in forced colors, solid idle and dashed GrayText pending. Added Chrome focus/size/edge regression.

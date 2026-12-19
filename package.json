@@ -1,28 +1,63 @@
 {
   "name": "night-guard",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Open Guard local foundation",
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "tokens": "node scripts/generate-tokens.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run",
+    "build": "tsc -p server && vite build",
+    "start": "node server/dist/index.js",
+    "test:e2e": "playwright test"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Vaibhav91one/night-guard.git"
+    "url": "git+https://github.com/Vaibhav91one/open-guard.git"
   },
   "keywords": [],
   "author": "",
   "license": "MIT",
   "type": "module",
   "bugs": {
-    "url": "https://github.com/Vaibhav91one/night-guard/issues"
+    "url": "https://github.com/Vaibhav91one/open-guard/issues"
   },
-  "homepage": "https://github.com/Vaibhav91one/night-guard#readme",
-  "private": "true",
+  "homepage": "https://github.com/Vaibhav91one/open-guard#readme",
+  "private": true,
   "dependencies": {
+    "@fastify/static": "8.3.0",
     "@future-agi/omega": "1.5.0",
     "@future-agi/omega-core": "1.5.0",
     "@future-agi/omega-memory": "1.5.0",
-    "@future-agi/omega-sdk": "1.5.0"
+    "@future-agi/omega-sdk": "1.5.0",
+    "fastify": "5.7.4",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "tailwind-merge": "3.4.0",
+    "zod": "4.3.6"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.11.0",
+    "@eslint/js": "9.39.2",
+    "@tailwindcss/vite": "4.1.18",
+    "@testing-library/dom": "10.4.1",
+    "@testing-library/react": "16.3.0",
+    "@testing-library/user-event": "14.6.1",
+    "@types/node": "22.18.0",
+    "@types/react": "19.2.10",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "5.1.2",
+    "eslint": "9.39.2",
+    "jsdom": "27.4.0",
+    "playwright": "1.65.1",
+    "postcss": "8.5.35",
+    "tailwindcss": "4.1.18",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.54.0",
+    "vite": "7.3.1",
+    "vitest": "4.0.18"
   }
 }

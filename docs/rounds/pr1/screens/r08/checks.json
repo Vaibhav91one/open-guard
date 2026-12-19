@@ -1,0 +1,59 @@
+{
+  "browser": "159.0.8154.108",
+  "traces": [
+    {
+      "name": "desktop-light",
+      "client": 1440,
+      "scroll": 1440,
+      "coarse": false,
+      "reduced": false,
+      "status": "The server and database are ready.",
+      "errors": []
+    },
+    {
+      "name": "desktop-dark",
+      "client": 1440,
+      "scroll": 1440,
+      "coarse": false,
+      "reduced": false,
+      "status": "The server and database are ready.",
+      "errors": []
+    },
+    {
+      "name": "touch-390",
+      "client": 390,
+      "scroll": 390,
+      "coarse": true,
+      "reduced": false,
+      "status": "The server and database are ready.",
+      "errors": []
+    },
+    {
+      "name": "keyboard",
+      "client": 1440,
+      "scroll": 1440,
+      "coarse": false,
+      "reduced": false,
+      "status": "The server and database are ready.",
+      "errors": []
+    },
+    {
+      "name": "reduced-motion",
+      "client": 1440,
+      "scroll": 1440,
+      "coarse": false,
+      "reduced": true,
+      "status": "The server and database are ready.",
+      "errors": []
+    },
+    {
+      "name": "stress-320",
+      "client": 320,
+      "scroll": 320,
+      "coarse": true,
+      "reduced": false,
+      "status": "The server and database are ready.",
+      "errors": []
+    }
+  ]
+}
