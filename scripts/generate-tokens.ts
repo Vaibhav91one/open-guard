@@ -87,8 +87,8 @@ export function generateTokens(css: string): string {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const input = process.argv[2]
-  if (!input) throw new Error('Usage: npm run tokens -- path/to/styles.css')
+  if (process.argv.length > 2) throw new Error('npm run tokens takes no arguments; it always reads ../hack/out/site/styles.css')
+  const input = new URL('../../hack/out/site/styles.css', import.meta.url)
   const tokens = generateTokens(readFileSync(input, 'utf8'))
   writeFileSync(new URL('../web/src/tokens.generated.css', import.meta.url), tokens)
 }

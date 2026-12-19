@@ -56,3 +56,11 @@ PR1 Round 8 correction. Only Tirion writes product code. Actual Chrome 159 force
 ```
 
 Result: Tirion exit 0. Applied a 2 px system-color border with size compensation only in forced colors, solid idle and dashed GrayText pending. Added Chrome focus/size/edge regression.
+
+## PR1 hosted quality gate remediation
+
+```text
+PR1 post-hosted gate remediation, exact starting checked-in SHA 9484e6e93a19501c03b004e22ff08c303f216104. Tirion is sole product code writer. SonarCloud C new-code security rating (required A) annotated scripts/generate-tokens.ts around 92: token-generation convenience CLI reads unconstrained user-supplied path. The approved design source is a single known file at ../hack/out/site/styles.css. Remove arbitrary path input: use a fixed repository-relative path resolved against import.meta.url, never pass CLI args into fs writes/reads; reject any stray arguments with an explanatory error if appropriate. Keep pure generator tests and byte-equality with approved CSS. Adjust README and package command if needed; CI must continue to use checked-in tokens and not require sibling files. Sonar also marked web/src/App.test.tsx around 35 as missing a recognized assertion. Keep real behavior coverage and make the existing parameterized test use a direct expect against the actual accessible resulting text, without suppression or weakening. No exclusions, ignores or threshold/config changes, no repro/exploit or unrelated scope. Use existing Node 22.18, exact local unit/type/lint/build/regeneration checks, no installs/auth/Omega/commit/push/merge. Summarize defensive changes and test counts.
+```
+
+Result: Tirion exit 0. Restrained generation to one fixed approved source; stray args rejected. Added direct expected accessible status assertions and documented no-arg CLI.

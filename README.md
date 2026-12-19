@@ -28,10 +28,10 @@ Playwright starts a separate instance of the built server on `127.0.0.1:4173`. I
 
 ## Brand tokens
 
-`web/src/tokens.generated.css` is self-contained. Build and tests consume this file, never the design checkout. To refresh it intentionally from the approved Open Guard site stylesheet, run:
+Builds and tests, including CI, use the checked-in `web/src/tokens.generated.css` without the design checkout. To refresh it locally, place the approved Open Guard stylesheet at `../hack/out/site/styles.css` relative to the checkout root. The command accepts no arguments:
 
 ```sh
-npm run tokens -- ../hack/out/site/styles.css
+npm run tokens
 ```
 
 The generator reads the light/dark palette, motion, and the page’s typography and radius variables from standalone `:root` blocks in a fixed order. Review the generated CSS and update the independent raw declarations in `scripts/generate-tokens.test.ts` when the approved design changes. Vitest compares their output byte for byte with the checked-in CSS. No external fonts, assets or registry calls are needed after package installation.
