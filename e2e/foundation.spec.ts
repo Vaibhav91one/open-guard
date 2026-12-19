@@ -39,6 +39,41 @@ test('the built server checks SQLite and never serves the app for API misses', a
   }
 })
 
+test('initial load has no errors and links a working SVG favicon', async ({ page, request, headless }) => {
+  const errors: string[] = []
+  const responses = new Map<string, number>()
+  page.on('console', message => {
+    if (message.type() === 'error') errors.push(`Console: ${message.text()}`)
+  })
+  page.on('pageerror', error => errors.push(`Page: ${error.message}`))
+  page.on('requestfailed', req => errors.push(`${req.url()}: ${req.failure()?.errorText}`))
+  page.on('response', response => {
+    responses.set(response.url(), response.status())
+    if (response.status() >= 400) errors.push(`HTTP ${response.status()} ${response.url()}`)
+  })
+
+  await openStatus(page)
+  expect(responses.get(page.url())).toBe(200)
+  const icon = page.locator('head link[rel~="icon"]')
+  await expect(icon).toHaveAttribute('type', 'image/svg+xml')
+  const href = await icon.evaluate((link: HTMLLinkElement) => link.href)
+  expect(new URL(href).origin).toBe(new URL(page.url()).origin)
+
+  // Headless Chrome may skip favicon discovery. Only count real page traffic here.
+  if (!headless) await expect.poll(() => responses.get(href)).toBe(200)
+  expect(errors).toEqual([])
+
+  // Independently verify the linked asset in both modes, without following redirects.
+  const asset = await request.get(href, { maxRedirects: 0 })
+  expect(asset.status()).toBe(200)
+  expect(asset.headers()['content-type']).toMatch(/^image\/svg\+xml(?:;|$)/i)
+  const mark = await page.evaluate(svg => {
+    const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
+    return root instanceof SVGSVGElement ? root.querySelector('path')?.getAttribute('d') : null
+  }, await asset.text())
+  expect(mark).toBe('M23 6H7v20h16M25 6v6m0 8v6')
+})
+
 test('the page follows the generated typography and control radius', async ({ page }) => {
   const button = await openStatus(page)
   const title = page.getByRole('heading')
