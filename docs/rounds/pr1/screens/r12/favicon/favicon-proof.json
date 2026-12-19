@@ -1,0 +1,87 @@
+{
+  "browser": "159.0.8154.108",
+  "mode": "headed",
+  "checks": [
+    {
+      "name": "desktop-light",
+      "icon": "/assets/favicon.svg",
+      "load": [
+        {
+          "path": "/",
+          "status": 200,
+          "type": "text/html; charset=utf-8"
+        },
+        {
+          "path": "/assets/index-CkivC58N.js",
+          "status": 200,
+          "type": "application/javascript; charset=utf-8"
+        },
+        {
+          "path": "/assets/index-BLR0sEQS.css",
+          "status": 200,
+          "type": "text/css; charset=utf-8"
+        },
+        {
+          "path": "/assets/favicon.svg",
+          "status": 200,
+          "type": "image/svg+xml"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "name": "desktop-dark",
+      "icon": "/assets/favicon.svg",
+      "load": [
+        {
+          "path": "/",
+          "status": 200,
+          "type": "text/html; charset=utf-8"
+        },
+        {
+          "path": "/assets/index-CkivC58N.js",
+          "status": 200,
+          "type": "application/javascript; charset=utf-8"
+        },
+        {
+          "path": "/assets/index-BLR0sEQS.css",
+          "status": 200,
+          "type": "text/css; charset=utf-8"
+        },
+        {
+          "path": "/assets/favicon.svg",
+          "status": 200,
+          "type": "image/svg+xml"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "name": "touch-390",
+      "icon": "/assets/favicon.svg",
+      "load": [
+        {
+          "path": "/",
+          "status": 200,
+          "type": "text/html; charset=utf-8"
+        },
+        {
+          "path": "/assets/index-CkivC58N.js",
+          "status": 200,
+          "type": "application/javascript; charset=utf-8"
+        },
+        {
+          "path": "/assets/index-BLR0sEQS.css",
+          "status": 200,
+          "type": "text/css; charset=utf-8"
+        },
+        {
+          "path": "/assets/favicon.svg",
+          "status": 200,
+          "type": "image/svg+xml"
+        }
+      ],
+      "errors": []
+    }
+  ]
+}
