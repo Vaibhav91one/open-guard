@@ -38,11 +38,12 @@ export function LocalStatus() {
       <div>
         <h2 id="local-status">Local status</h2>
         <p className="mt-1 text-pretty text-(--brand-muted)">
-          Check that the local server can query its in-memory database.
+          Check the local database, not the echo worker.
         </p>
       </div>
       <Button
         id="check-status"
+        className="bg-transparent text-(--brand-accent) inset-ring inset-ring-(--brand-edge)"
         type="button"
         aria-disabled={status === 'checking'}
         onClick={checkStatus}

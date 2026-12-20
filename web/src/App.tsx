@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { Button } from './components/ui/button'
 import { Wordmark } from './components/Wordmark'
@@ -9,7 +9,8 @@ const timestamp = z.int().positive().refine(ms => Number.isFinite(new Date(ms).g
 const locked = z.object({ unlocked: z.literal(false), csrf: csrf.nullable() })
 const unlocked = z.object({ unlocked: z.literal(true), csrf, expiresAt: timestamp, serverNow: timestamp })
 const sessionSchema = z.discriminatedUnion('unlocked', [locked, unlocked])
-type Session = z.infer<typeof locked> | (z.infer<typeof unlocked> & { deadline: number })
+type Grant = z.infer<typeof unlocked> & { deadline: number; view: number; controller: AbortController }
+type Session = z.infer<typeof locked> | Grant
 const request = { cache: 'no-store', credentials: 'same-origin', redirect: 'error' } as const
 const unavailable = 'Could not verify your session. Check the local server and try again.'
 const denied = 'Access denied. Check the local address and refresh your session.'
@@ -39,6 +40,8 @@ export function App() {
   const [error, setError] = useState('')
   const [checking, setChecking] = useState(false)
   const generation = useRef(0)
+  const activeGrant = useRef<Grant | null>(null)
+  const cleanupKey = useRef<string | null>(null)
   const inFlight = useRef<Promise<void> | null>(null)
 
   const refresh = useCallback(() => {
@@ -48,12 +51,16 @@ export function App() {
     setChecking(true)
     inFlight.current = readSession().then(({ session, error }) => {
       if (id !== generation.current) return
-      setSession(previous => {
-        if (previous?.unlocked && session?.unlocked && previous.expiresAt === session.expiresAt) {
-          return { ...session, deadline: Math.min(previous.deadline, session.deadline) }
-        }
-        return session
-      })
+      // Invalidate the old view before React commits its replacement. An ordinary
+      // focus recheck of the same grant must not cancel a start or reset a draft.
+      const previous = activeGrant.current
+      if (session?.unlocked && previous && previous.csrf === session.csrf && previous.expiresAt === session.expiresAt) {
+        activeGrant.current = { ...previous, deadline: Math.min(previous.deadline, session.deadline) }
+      } else {
+        previous?.controller.abort()
+        activeGrant.current = session?.unlocked ? { ...session, view: id, controller: new AbortController() } : null
+      }
+      setSession(session?.unlocked ? activeGrant.current : session)
       setError(error)
     }).finally(() => {
       inFlight.current = null
@@ -69,20 +76,28 @@ export function App() {
     return () => { active = false; generation.current++ }
   }, [refresh])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!session && !error) return
     const path = session?.unlocked ? '/runs' : '/unlock'
     document.title = `${session?.unlocked ? 'Runs' : 'Unlock'} · Open Guard`
     if (location.pathname !== path) history.replaceState(null, '', path)
   }, [session, error])
 
+  const controller = session?.unlocked ? session.controller : null
+  const endSession = useCallback((message: string) => {
+    if (!controller || controller.signal.aborted) return
+    controller.abort()
+    activeGrant.current = null
+    generation.current++
+    setSession(null)
+    setError(message)
+  }, [controller])
+
   const deadline = session?.unlocked ? session.deadline : null
   useEffect(() => {
     if (deadline === null) return
     function expire() {
-      generation.current++
-      setSession(null)
-      setError('Your session expired. Restart Open Guard in your terminal for a new startup secret.')
+      endSession('Your session expired. Restart Open Guard in your terminal for a new startup secret.')
     }
     const recheck = () => {
       if (performance.now() >= deadline) expire()
@@ -100,9 +115,15 @@ export function App() {
       window.removeEventListener('pageshow', recheck)
       document.removeEventListener('visibilitychange', recheck)
     }
-  }, [deadline, refresh])
+  }, [deadline, refresh, endSession])
 
-  if (session?.unlocked) return <Shell expiresAt={session.expiresAt} />
+  const loseAccess = useCallback((status: number) => {
+    endSession(status === 403 ? denied : 'Unlock Open Guard to continue.')
+  }, [endSession])
+
+  if (session?.unlocked) return <Shell key={session.view} expiresAt={session.expiresAt}
+    deadline={session.deadline} csrf={session.csrf} loseAccess={loseAccess}
+    sessionSignal={session.controller.signal} cleanupKey={cleanupKey} />
   return (
     <main className="unlock">
       <div className="border-b border-(--brand-line) pb-4"><Wordmark /></div>

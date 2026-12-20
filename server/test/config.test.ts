@@ -8,6 +8,13 @@ it('defaults to IPv4 loopback and accepts decimal port boundaries', () => {
   }
 })
 
+it('reserves the fixed echo port before listening only when echo is configured', () => {
+  const echo = { OPEN_GUARD_ECHO_TOKEN_FILE: '/synthetic/fixture' }
+  expect(() => readConfig({ ...echo, PORT: '4177' })).toThrow(/PORT.*echo/)
+  expect(readConfig({ PORT: '4177' }).port).toBe(4177)
+  expect(readConfig({ ...echo, PORT: '4178' })).toEqual({ host: '127.0.0.1', port: 4178 })
+})
+
 it.each(['', 'localhost', '0.0.0.0', '::', '192.0.2.1', '127.0.0.1 '])('rejects host %j', HOST => {
   expect(() => readConfig({ HOST })).toThrow(/HOST/)
 })

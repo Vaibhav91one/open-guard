@@ -2,9 +2,11 @@ import { DatabaseSync } from 'node:sqlite'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import { loopback } from './config.js'
 import type { Owner } from './owner.js'
+import type { StartEcho } from './omega.js'
+import { registerRuns } from './runs.js'
 
 // The app owns the connection, including a connection supplied by a test.
-export function buildServer(owner: Owner, db = new DatabaseSync(':memory:')) {
+export function buildServer(owner: Owner, db = new DatabaseSync(':memory:'), startEcho: StartEcho = async () => ({ status: 'Blocked' })) {
   const app = Fastify({ logger: false })
 
   app.addHook('onClose', async () => {
@@ -23,7 +25,9 @@ export function buildServer(owner: Owner, db = new DatabaseSync(':memory:')) {
     const host = address.port === 80 ? loopback : `${loopback}:${address.port}`
     const { origin } = request.headers
     const checkOrigin = request.method === 'POST' || origin !== undefined
-    if (request.headers.host !== host || (checkOrigin && origin !== `http://${host}`)) {
+    // Node's normalized headers can discard repeated Host fields. Require one authority.
+    const hosts = request.raw.headersDistinct?.host
+    if ((hosts && hosts.length !== 1) || request.headers.host !== host || (checkOrigin && origin !== `http://${host}`)) {
       return reply.code(403).send({ error: 'Local requests only' })
     }
   })
@@ -45,10 +49,11 @@ export function buildServer(owner: Owner, db = new DatabaseSync(':memory:')) {
   })
   app.get('/api/session', owner.read)
   app.post('/api/unlock', { bodyLimit: 1024 }, owner.unlock)
+  registerRuns(app, owner, db, startEcho)
 
   app.get('/api/health', async (_request, reply) => {
     try {
-      const ready = db.prepare('SELECT 1 AS ok').get()?.ok === 1
+      const ready = db.prepare('SELECT EXISTS(SELECT 1 FROM runs) AS populated').get() !== undefined
       return reply.code(ready ? 200 : 503).send({ ready })
     } catch {
       return reply.code(503).send({ ready: false })

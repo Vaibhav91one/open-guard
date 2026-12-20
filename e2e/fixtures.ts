@@ -1,16 +1,23 @@
+import { mkdtempSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { StartEcho } from '../server/src/omega.js'
 import { expect, test as base, type Page } from 'playwright/test'
 
 // A fresh built listener per test: no shared session, startup process, or secret output.
 const fixture = 'e'.repeat(43)
 const loadBuilt = createRequire(import.meta.url)
 type Site = { url: string; restart(): Promise<void> }
-export const test = base.extend<{ clock: { offset: number }; site: Site }>({
+export const test = base.extend<{ clock: { offset: number }; site: Site; echo: { start?: StartEcho } }>({
   clock: { offset: 0 },
-  site: async ({ clock }, use) => {
+  echo: {},
+  site: async ({ clock, echo }, use) => {
     const { buildSite }: typeof import('../server/src/site.js') = loadBuilt('../server/dist/site.js')
     const { createOwner }: typeof import('../server/src/owner.js') = loadBuilt('../server/dist/owner.js')
-    const build = () => buildSite(createOwner(fixture, () => Date.now() + clock.offset))
+    const { openLedger }: typeof import('../server/src/ledger.js') = loadBuilt('../server/dist/ledger.js')
+    const directory = mkdtempSync(join(tmpdir(), 'og-site-'))
+    const build = () => buildSite(createOwner(fixture, () => Date.now() + clock.offset), openLedger(directory), echo.start)
     const host = '127.0.0.1'
     let app = build()
     try {
@@ -26,6 +33,7 @@ export const test = base.extend<{ clock: { offset: number }; site: Site }>({
     } finally {
       clock.offset = 0
       await app.close()
+      rmSync(directory, { recursive: true, force: true })
     }
   },
   baseURL: async ({ site }, use) => use(site.url),
@@ -33,8 +41,12 @@ export const test = base.extend<{ clock: { offset: number }; site: Site }>({
 
 export async function checkAccessibility(page: Page) {
   const { AxeBuilder } = await import('@axe-core/playwright')
-  const { violations } = await new AxeBuilder({ page }).analyze()
+  const { passes, violations, incomplete } = await new AxeBuilder({ page }).analyze()
   expect(violations.map(({ id, nodes }) => ({ id, count: nodes.length }))).toEqual([])
+  return {
+    passes: passes.length, violations: violations.length,
+    incomplete: incomplete.map(({ id, nodes }) => ({ id, targets: nodes.map(node => node.target) })),
+  }
 }
 
 export function monitor(page: Page) {

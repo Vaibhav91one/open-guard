@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Wordmark } from './components/Wordmark'
 import { LocalStatus } from './LocalStatus'
+import { Runs, type RunAccess } from './Runs'
 
 type Panel = 'Commands' | 'Keyboard shortcuts'
 
@@ -20,12 +21,29 @@ function step(key: string, singleKeys: boolean) {
   return 0
 }
 
-export function Shell({ expiresAt }: { expiresAt: number }) {
+function SessionExpiry({ expiresAt, deadline }: { expiresAt: number; deadline: number }) {
+  const [now, setNow] = useState(() => performance.now())
+  useEffect(() => {
+    const tick = () => setNow(performance.now())
+    const timer = window.setInterval(tick, 30_000)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [])
+  const minutes = Math.max(1, Math.ceil((deadline - now) / 60_000))
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  const remaining = [hours && `${hours} h`, rest && `${rest} min`].filter(Boolean).join(' ')
+  return <p className="expiry">Session ends in <time dateTime={new Date(expiresAt).toISOString()}>{remaining}</time></p>
+}
+
+export function Shell({ expiresAt, deadline, ...access }: RunAccess & { expiresAt: number; deadline: number }) {
   const [panel, setPanel] = useState<Panel | null>(null)
   const [singleKeys, setSingleKeys] = useState(initialSingleKeys)
   const [notice, setNotice] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
-  const expiry = new Date(expiresAt)
 
   function changeSingleKeys(enabled: boolean) {
     setSingleKeys(enabled)
@@ -40,16 +58,26 @@ export function Shell({ expiresAt }: { expiresAt: number }) {
     function shortcut(event: globalThis.KeyboardEvent) {
       const target = event.target
       if (event.defaultPrevented || event.isComposing || event.altKey) return
+      if (!panel && document.querySelector('dialog[open]')) return
       if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]'))) return
       if (event.metaKey || event.ctrlKey) {
         if (event.key.toLowerCase() !== 'k' || event.shiftKey) return
         if (!event.repeat) setPanel(panel === 'Commands' ? null : 'Commands')
       } else if (singleKeys && event.key === '?') {
         if (!event.repeat) setPanel(panel === 'Keyboard shortcuts' ? null : 'Keyboard shortcuts')
-      } else if (!panel && target === heading.current) {
-        // There are no selectable run rows in this version.
-        if (!step(event.key, singleKeys) && event.key !== 'Enter') return
-        setNotice(event.key === 'Enter' ? 'No run to open.' : 'No runs to select.')
+      } else if (!panel && target instanceof HTMLElement && (target === heading.current || target.matches('.recent summary'))) {
+        const delta = step(event.key, singleKeys)
+        const open = event.key === 'Enter' && target === heading.current
+        if (!delta && !open) return
+        const rows = Array.from(document.querySelectorAll<HTMLElement>('.recent summary'))
+        if (rows.length) {
+          const index = target === heading.current ? (delta < 0 ? rows.length - 1 : 0) : rows.indexOf(target) + delta
+          const row = rows[(index + rows.length) % rows.length]!
+          row.focus()
+          if (open && !event.repeat) row.click()
+        } else if (document.getElementById('empty-title')) {
+          setNotice(open ? 'No run to open.' : 'No runs to select.')
+        } else return
       } else return
       event.preventDefault()
     }
@@ -63,7 +91,7 @@ export function Shell({ expiresAt }: { expiresAt: number }) {
       <aside className="sidebar">
         <Wordmark />
         <nav aria-label="Workspace"><a href="#runs" aria-current="page">Runs</a></nav>
-        <p className="expiry">Session ends <time dateTime={expiry.toISOString()}>{expiry.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time></p>
+        <SessionExpiry expiresAt={expiresAt} deadline={deadline} />
       </aside>
       <div className="min-w-0">
         <header className="topbar">
@@ -77,12 +105,9 @@ export function Shell({ expiresAt }: { expiresAt: number }) {
         </header>
         <main className="workspace">
           <h1 id="runs" ref={heading} tabIndex={-1}>Runs</h1>
-          <section className="empty" aria-labelledby="empty-title">
-            <h2 id="empty-title">No runs yet.</h2>
-            <p>Starting a run isn’t available in this version.</p>
-            <p className="sr-only" aria-live="polite">{notice}</p>
-          </section>
+          <p className="sr-only" aria-live="polite">{notice}</p>
           <LocalStatus />
+          <Runs {...access} />
         </main>
       </div>
       {panel && <CommandDialog panel={panel} onChange={setPanel} singleKeys={singleKeys} onSingleKeysChange={changeSingleKeys} />}
