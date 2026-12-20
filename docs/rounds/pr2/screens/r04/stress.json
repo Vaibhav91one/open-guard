@@ -1,0 +1,9 @@
+{
+  "browser": "159.0.8154.108",
+  "firstRead": "simulated offline",
+  "retryDelayMs": 650,
+  "bootstrapReadsBeforeUnlock": 2,
+  "automaticPostsBeforeUnlock": 0,
+  "manualUnlockPosts": 1,
+  "result": "Runs visible"
+}

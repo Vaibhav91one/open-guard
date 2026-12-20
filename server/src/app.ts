@@ -1,27 +1,52 @@
 import { DatabaseSync } from 'node:sqlite'
-import Fastify from 'fastify'
+import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import { loopback } from './config.js'
+import type { Owner } from './owner.js'
 
 // The app owns the connection, including a connection supplied by a test.
-export function buildServer(db = new DatabaseSync(':memory:')) {
-  const app = Fastify()
+export function buildServer(owner: Owner, db = new DatabaseSync(':memory:')) {
+  const app = Fastify({ logger: false })
 
   app.addHook('onClose', async () => {
     if (db.isOpen) db.close()
   })
 
   app.addHook('onRequest', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    reply.header('X-Frame-Options', 'DENY')
+    reply.header('Referrer-Policy', 'no-referrer')
     const address = app.server.address()
-    if (!address || typeof address === 'string') return // In-process injection has no listener.
+    if (!address || typeof address === 'string') {
+      if (request.method === 'POST') return reply.code(403).send({ error: 'Local requests only' })
+      return // In-process read-only injection has no listener.
+    }
     const host = address.port === 80 ? loopback : `${loopback}:${address.port}`
     const { origin } = request.headers
-    if (request.headers.host !== host || (origin !== undefined && origin !== `http://${host}`)) {
+    const checkOrigin = request.method === 'POST' || origin !== undefined
+    if (request.headers.host !== host || (checkOrigin && origin !== `http://${host}`)) {
       return reply.code(403).send({ error: 'Local requests only' })
     }
   })
 
+  async function guardPost(request: FastifyRequest, reply: FastifyReply) {
+    if (request.method === 'POST' && !owner.permitsPost(request)) {
+      return reply.code(403).send({ error: 'Request denied' })
+    }
+  }
+  // Check after Host/Origin but before parsing. The grant can expire or rotate while reading the body.
+  app.addHook('onRequest', guardPost)
+  app.addHook('preHandler', guardPost)
+
+  // Parser errors can contain input fragments. Never return the original message.
+  app.setErrorHandler((error, _request, reply) => {
+    const code = error instanceof Error && 'statusCode' in error ? error.statusCode : undefined
+    const status = typeof code === 'number' && code >= 400 && code < 500 ? code : 500
+    return reply.code(status).send({ error: status < 500 ? 'Invalid request' : 'Server error' })
+  })
+  app.get('/api/session', owner.read)
+  app.post('/api/unlock', { bodyLimit: 1024 }, owner.unlock)
+
   app.get('/api/health', async (_request, reply) => {
-    reply.header('Cache-Control', 'no-store')
     try {
       const ready = db.prepare('SELECT 1 AS ok').get()?.ok === 1
       return reply.code(ready ? 200 : 503).send({ ready })

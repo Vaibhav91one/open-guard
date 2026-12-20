@@ -1,0 +1,54 @@
+{
+  "engine": "159.0.8154.112",
+  "headed": true,
+  "profiles": [
+    {
+      "profile": "desktop-light",
+      "width": 1440,
+      "errors": 0,
+      "persistentReload": true,
+      "strictHttpOnly": true,
+      "secure": true
+    },
+    {
+      "profile": "desktop-dark",
+      "width": 1440,
+      "errors": 0,
+      "persistentReload": true,
+      "strictHttpOnly": true,
+      "secure": true
+    },
+    {
+      "profile": "touch-390",
+      "width": 390,
+      "errors": 0,
+      "persistentReload": true,
+      "strictHttpOnly": true,
+      "secure": true
+    },
+    {
+      "profile": "keyboard",
+      "width": 1440,
+      "errors": 0,
+      "persistentReload": true,
+      "strictHttpOnly": true,
+      "secure": true
+    },
+    {
+      "profile": "reduced-motion",
+      "width": 1440,
+      "errors": 0,
+      "persistentReload": true,
+      "strictHttpOnly": true,
+      "secure": true
+    },
+    {
+      "profile": "stress-320",
+      "width": 320,
+      "errors": 0,
+      "persistentReload": true,
+      "strictHttpOnly": true,
+      "secure": true
+    }
+  ]
+}
