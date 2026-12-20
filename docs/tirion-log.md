@@ -91,3 +91,20 @@ Node 22.18.0: typecheck, lint, Vitest (81/81 across six files), build and headle
 - PR2 R07: Tirion corrected dialog reflow, scroll reset, and focus placement; three browser regressions added. Both independent reviewers passed the exact candidate (94 unit / 27 Playwright). Stress used Chrome CSS magnification, not browser settings zoom.
 
 - PR2 R09: requested preservation of no-store on owner HTML without changing asset caching, plus deterministic loopback cache and restart regressions. Tirion exited 0; both independent reviewers passed the exact revised candidate. Local typecheck, lint, build, 94 Vitest and 29 Playwright passed.
+
+## PR3 Runs
+
+Redacted prompt and outcome log. Tests used owner-local synthetic data; no credentials, repository operations, or live worker runs.
+
+| Round | Tirion prompt summary | Verified outcome |
+|---|---|---|
+| 01 | Build the fixed-scope SQLite ledger, loopback echo contract, limits, confirmation, and Runs history; review ambiguous start handling. | Review found recovery gaps. |
+| 02 | Add an exact read path and safe browser-storage boundaries. | Review refined the uncertainty hold. |
+| 03 | Fix safe recovery, short dialog layout and stale session generation behavior. | Independent checks passed. |
+| 04 | Test a throw immediately after writing the request marker. | Read-only Retry cleared only the known never-sent marker. |
+| 05 | Verify acknowledged records after orderly fixture restart. | Order and versions persisted without an extra start. |
+| 06 | Check inclusive time and USD bounds, fixed target, and cancellation. | Bounded front-end fixture checks passed. |
+| 07 | Cover loading, stale list and explicit read-only Retry; clarify USD precision. | Healthy/stale paths and copy verified. |
+| 08 | Verify visible focus, dialog consequences, actual headed device profiles, and reduced motion. Correct the first headed press failure without weakening the check. | Seven headed cases passed on the corrected candidate. |
+| 09 | Prove latest-50 versus exact lookup, preserve acknowledgments, and show reads do not write or dispatch. | Runner exit 1, cause unverified. Candidate reviewed and independently passed. |
+| 10 | Audit the full diff, preserve the narrow local scope, and avoid edits unless a concrete bug warrants them. | Runner exit 1, cause unverified; no source changes observed. Root verified the exact candidate separately. |

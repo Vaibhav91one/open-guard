@@ -8,7 +8,7 @@ const locked = { unlocked: false, csrf: 'fixture-challenge' }
 const active = (serverNow = Date.now()) => ({ unlocked: true, csrf: 'rotated', serverNow, expiresAt: serverNow + 60_000 })
 
 function setup(...responses: (Response | Promise<Response>)[]) {
-  const fetch = vi.fn(() => responses.shift())
+  const fetch = vi.fn((path: string) => path === '/api/runs' ? Promise.resolve(Response.json({ runs: [] })) : responses.shift())
   vi.stubGlobal('fetch', fetch)
   render(<App />)
   return fetch
@@ -86,8 +86,7 @@ it('reconciles an uncertain POST with a read instead of submitting again', async
   await user.keyboard('fixture{Enter}')
   await user.click(await screen.findByRole('button', { name: 'Check session' }))
   await screen.findByText('No runs yet.')
-  expect(fetch).toHaveBeenCalledTimes(3)
-  expect(vi.mocked(globalThis.fetch).mock.calls[2]?.[0]).toBe('/api/session')
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/session', '/api/unlock', '/api/session', '/api/runs'])
 })
 
 it('shares a pending Check again across pointer and keyboard activations and uses its challenge', async () => {
@@ -119,13 +118,13 @@ it('coalesces overlapping window rechecks and fails closed on their shared failu
   fireEvent.focus(window)
   fireEvent(window, new Event('pageshow'))
   fireEvent(document, new Event('visibilitychange'))
-  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/session', '/api/runs', '/api/session'])
   complete(new Response(null, { status: 503 }))
   await screen.findByText(/Could not verify your session/)
   expect(screen.queryByRole('navigation')).toBeNull()
   await userEvent.setup().click(screen.getByRole('button', { name: 'Check again' }))
   await screen.findByLabelText('Startup secret')
-  expect(fetch).toHaveBeenCalledTimes(3)
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/session', '/api/runs', '/api/session', '/api/session'])
 })
 
 it('discards protected content on failed revalidation and lets the owner refresh the challenge', async () => {
@@ -145,6 +144,7 @@ it('keeps the server expiry for display even when the browser clock is ahead of 
   setup(Response.json(session))
   await screen.findByText('No runs yet.')
   expect(document.querySelector('time')?.dateTime).toBe(new Date(session.expiresAt).toISOString())
+  expect(document.querySelector('.expiry')?.textContent).toBe('Session ends in 1 min')
 })
 
 it('does not open Runs if the session lifetime was spent waiting for the response', async () => {
