@@ -1,18 +1,5 @@
-import { devices, expect, test, type Page, type Route } from 'playwright/test'
-
-async function checkAccessibility(page: Page) {
-  const { AxeBuilder } = await import('@axe-core/playwright')
-  const { violations } = await new AxeBuilder({ page }).analyze()
-  expect(violations.map(({ id, nodes }) => ({ id, count: nodes.length }))).toEqual([])
-}
-
-async function openStatus(page: Page) {
-  await page.goto('/')
-  await expect(page.getByRole('img', { name: 'Open Guard' })).toBeVisible()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Local status')
-  await expect(page.getByRole('status')).toBeEmpty()
-  return page.getByRole('button', { name: 'Check status' })
-}
+import { devices, expect, type Page, type Route } from 'playwright/test'
+import { checkAccessibility, monitor, openStatus, openUnlock, test } from './fixtures'
 
 async function holdFirstCheck(page: Page, fail: (route: Route) => Promise<void>) {
   let attempts = 0
@@ -40,19 +27,8 @@ test('the built server checks SQLite and never serves the app for API misses', a
 })
 
 test('initial load has no errors and links a working SVG favicon', async ({ page, request, headless }) => {
-  const errors: string[] = []
-  const responses = new Map<string, number>()
-  page.on('console', message => {
-    if (message.type() === 'error') errors.push(`Console: ${message.text()}`)
-  })
-  page.on('pageerror', error => errors.push(`Page: ${error.message}`))
-  page.on('requestfailed', req => errors.push(`${req.url()}: ${req.failure()?.errorText}`))
-  page.on('response', response => {
-    responses.set(response.url(), response.status())
-    if (response.status() >= 400) errors.push(`HTTP ${response.status()} ${response.url()}`)
-  })
-
-  await openStatus(page)
+  const { responses, expectClean } = monitor(page)
+  await openUnlock(page)
   expect(responses.get(page.url())).toBe(200)
   const icon = page.locator('head link[rel~="icon"]')
   await expect(icon).toHaveAttribute('type', 'image/svg+xml')
@@ -61,11 +37,12 @@ test('initial load has no errors and links a working SVG favicon', async ({ page
 
   // Headless Chrome may skip favicon discovery. Only count real page traffic here.
   if (!headless) await expect.poll(() => responses.get(href)).toBe(200)
-  expect(errors).toEqual([])
+  expectClean()
 
   // Independently verify the linked asset in both modes, without following redirects.
   const asset = await request.get(href, { maxRedirects: 0 })
   expect(asset.status()).toBe(200)
+  expect(asset.headers()['cache-control']).toBe('public, max-age=0')
   expect(asset.headers()['content-type']).toMatch(/^image\/svg\+xml(?:;|$)/i)
   const mark = await page.evaluate(svg => {
     const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
@@ -76,7 +53,7 @@ test('initial load has no errors and links a working SVG favicon', async ({ page
 
 test('the page follows the generated typography and control radius', async ({ page }) => {
   const button = await openStatus(page)
-  const title = page.getByRole('heading')
+  const title = page.getByRole('heading', { level: 1 })
   await expect(title).toHaveCSS('font-size', '32px')
   await expect(button).toHaveCSS('border-radius', '2px')
 

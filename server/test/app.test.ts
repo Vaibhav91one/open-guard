@@ -2,10 +2,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { expect, it, onTestFinished } from 'vitest'
 import { buildServer } from '../src/app.js'
 import { readConfig } from '../src/config.js'
+import { createOwner } from '../src/owner.js'
 
 function setup() {
   const db = new DatabaseSync(':memory:')
-  const app = buildServer(db)
+  const app = buildServer(createOwner('fixture'), db)
   onTestFinished(async () => { await app.close() })
   return { app, db }
 }

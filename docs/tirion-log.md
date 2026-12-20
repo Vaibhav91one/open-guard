@@ -74,3 +74,20 @@ Open Guard Phase 8 PR1 remediation, starting exact SHA 9dd237a1268c4f6fe02ea6e8e
 Result: Only the three root name fields changed across the manifest and lockfile, verified against the starting SHA. No stale product name remained; the external SonarCloud key and gates were untouched. Vite copies the light/dark open-bracket SVG to the existing `/assets/` route. Through `npm start`, the HTML-linked `/assets/favicon.svg` returned 200 `image/svg+xml` and matched the decoded brand favicon apart from formatting. API and asset misses still returned JSON 404.
 
 Node 22.18.0: typecheck, lint, build, 59/59 Vitest and 12/12 headless Playwright tests including axe passed. The new headed regression failed on the missing link before the fix, then passed with a real Chrome favicon response (200) before the separate HTTP check. No initial console errors, page exceptions, failed requests or HTTP errors were observed. The shell sandbox blocked Chrome startup; the permitted Playwright reruns succeeded. Separate managed-browser access to the default port was denied. Hosted gates, independent reviews and capture remain with Dot.
+
+## PR2 owner session and app shell
+
+Prompt (redacted summary): Implement only the owner session, protected responsive shell, keyboard dialogs and honest empty Runs view on `feat/2-owner-session`. Use the accepted PR2, Linear, wireframe, brand and Emil references. Keep loopback and exact Host/Origin, require CSRF on all POSTs, use an interactive terminal only for the once-per-start secret, and test with synthetic local fixtures only. Preserve PR1 coverage, dependency pins, gates and the existing changelog. No Omega, later features, real secrets in artifacts, installs outside the checkout, remote actions or commits. Extend clean-load and axe coverage, run local checks and leave headed captures to Dot.
+
+Outcome: Added one-use unlock with bounded challenges, pacing and lockout, rotating HttpOnly/Secure/SameSite=Strict cookies, and eight-hour server-side expiry. Restart is required after the one-use secret is spent and the session ends. The protected Runs view retains the real SQLite check. Commands and help restore focus; list keys operate on real commands, never sample runs. The Playwright fixture starts an isolated built listener per test, without the production terminal sink.
+
+Node 22.18.0: typecheck, lint, Vitest (81/81 across six files), build and headless Chrome Playwright (18/18, including axe) passed. Clean-load checks covered Unlock, Runs, Commands and Keyboard shortcuts at 1440 light/dark, 390 touch and 320 dark touch. The sandbox blocked Chrome launch; the policy-permitted headless run succeeded. No dependency, CI, gate or changelog edits. No real unlock secret was captured. Interactive startup, headed evidence, independent rounds and hosted checks remain unverified; no readiness claim.
+
+- PR2 R02: requested early CSRF validation, single-flight session reads, clearer shortcut alignment/controls, stale challenge recovery, and loopback-cookie scope docs. Tirion exited 0; 86 unit tests and 19/20 browser checks passed. Both reviewers reproduced a clock mismatch on valid session recovery; blind review also found opt-out reset on reload.
+- PR2 R03: requested an authoritative bounded session-duration contract with skew regression, preserving strict server expiry, and persistence of the non-secret keyboard preference with reload coverage. Result pending.
+
+- PR2 R03 result: Tirion exited 0; strict server expiry preserved, bounded relative browser timers and tab-local preference passed 94 unit / 24 Playwright and two independent reviews.
+
+- PR2 R07: Tirion corrected dialog reflow, scroll reset, and focus placement; three browser regressions added. Both independent reviewers passed the exact candidate (94 unit / 27 Playwright). Stress used Chrome CSS magnification, not browser settings zoom.
+
+- PR2 R09: requested preservation of no-store on owner HTML without changing asset caching, plus deterministic loopback cache and restart regressions. Tirion exited 0; both independent reviewers passed the exact revised candidate. Local typecheck, lint, build, 94 Vitest and 29 Playwright passed.

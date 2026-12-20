@@ -1,0 +1,11 @@
+{
+  "width": 320,
+  "touchEmulation": true,
+  "authenticatedRoot": true,
+  "synthetic503ThenActualHealth200": true,
+  "noAutomaticRead": true,
+  "noPendingDuplicate": true,
+  "healthReads": 2,
+  "manualUnlockPosts": 1,
+  "pageErrors": 0
+}

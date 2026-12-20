@@ -7,10 +7,197 @@ body {
   font: var(--brand-weight-body) var(--brand-size-body)/1.5 var(--brand-font);
 }
 
-h1 {
+h1, h2 {
   font-size: var(--brand-size-title);
   font-weight: var(--brand-weight-title);
   letter-spacing: var(--brand-track-heading);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+h2 { font-size: 1.25rem; }
+
+.unlock {
+  width: min(100%, 30rem);
+  min-height: 100dvh;
+  margin-inline: auto;
+  display: grid;
+  align-content: center;
+  padding: 2rem 1.5rem;
+}
+
+.unlock label {
+  display: block;
+  margin: 1.5rem 0 .5rem;
+  font-weight: var(--brand-weight-label);
+}
+
+.unlock input {
+  width: 100%;
+  min-height: 44px;
+  padding: .5rem .75rem;
+  background: var(--brand-panel);
+  border: 1px solid var(--brand-edge);
+  border-radius: var(--brand-radius);
+}
+
+/* Root CSS zoom reduces the shell's available width without changing media queries. */
+#root { container-type: inline-size; }
+
+.shell {
+  --rule: 1px solid var(--brand-line);
+  --gutter: 2rem;
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  min-height: 100dvh;
+}
+
+.skip:not(:focus) { position: absolute; clip-path: inset(50%); }
+.skip:focus { position: absolute; top: 1rem; left: 1rem; background: var(--brand-panel); z-index: 1; }
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  padding: 1rem 1.5rem 1.5rem;
+  border-right: var(--rule);
+  background: var(--brand-panel);
+}
+
+.expiry, .topbar, kbd { color: var(--brand-muted); font-size: .875rem; }
+.expiry { margin-top: auto; font-variant-numeric: tabular-nums; }
+
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  padding: 0 var(--gutter);
+  min-height: 4rem;
+  border-bottom: var(--rule);
+}
+
+.topbar span { margin-right: auto; }
+
+.shell :where(button:not([data-slot])), .sidebar a, .skip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  cursor: pointer;
+  min-height: 44px;
+  min-width: 44px;
+  touch-action: manipulation;
+  font-weight: var(--brand-weight-label);
+  color: var(--brand-ink);
+}
+
+.sidebar a[aria-current] {
+  width: 100%;
+  justify-content: flex-start;
+  padding-inline: .75rem;
+  border-left: 3px solid currentColor;
+  color: var(--brand-accent);
+  background: var(--brand-canvas);
+}
+
+kbd {
+  display: inline-block;
+  font-family: inherit;
+  font-weight: var(--brand-weight-body);
+  border: 1px solid var(--brand-line);
+  padding: 0 .375rem;
+  border-radius: var(--brand-radius);
+  white-space: nowrap;
+}
+
+.workspace {
+  max-width: calc(1040px + 2 * var(--gutter));
+  margin-inline: auto;
+  padding: 2rem var(--gutter);
+}
+
+#runs { width: fit-content; }
+.empty {
+  background: var(--brand-panel);
+  margin-block: 1.5rem 2rem;
+  border-block: var(--rule);
+  padding: clamp(2rem, 10vh, 6rem) 1rem;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.empty p { margin-top: .5rem; color: var(--brand-muted); }
+.status-panel {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 1rem;
+}
+.status-panel [role="status"] { grid-column: 1 / -1; }
+
+dialog {
+  width: min(28rem, calc(100% - 2rem));
+  max-height: calc(min(100%, 100dvh) - 2rem);
+  margin: auto;
+  padding: 1.5rem;
+  color: var(--brand-ink);
+  background: var(--brand-panel);
+  border: 1px solid var(--brand-edge);
+  border-radius: var(--brand-radius);
+}
+
+dialog::backdrop { background: rgb(0 0 0 / .4); }
+dialog h2 { margin-bottom: 1rem; }
+dialog dl div, dialog li { border-top: var(--rule); }
+dialog dl div, .shell dialog li button {
+  align-items: center;
+  width: 100%;
+  gap: .5rem;
+  padding-block: .75rem;
+}
+dialog dl div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.shell dialog li button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  text-align: start;
+  color: var(--brand-accent);
+}
+.shortcut-option {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 44px;
+  border-top: var(--rule);
+  cursor: pointer;
+}
+.shortcut-option input { flex: none; width: 1rem; height: 1rem; accent-color: var(--brand-accent); }
+dialog .close { margin-top: 1rem; }
+
+@container (max-width: 759px) {
+  .shell { --gutter: 1rem; display: block; }
+  .sidebar {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    padding: .75rem 1rem;
+    border-right: none;
+    border-bottom: var(--rule);
+    gap: .5rem;
+  }
+  .sidebar a[aria-current] { border-left: none; border-bottom: 3px solid currentColor; }
+  .expiry { grid-column: 1 / -1; }
+  .topbar { justify-content: space-between; min-height: 3.5rem; }
+  .topbar span { display: none; }
+  .workspace { padding-block: 1.5rem; }
+  .empty { margin-block: 1rem 1.5rem; padding-block: 2rem; }
+  .status-panel { grid-template-columns: 1fr; justify-items: start; }
+  .status-panel button { margin-top: 1rem; }
+  dialog { padding: 1rem; }
 }
 
 [data-state="checking"], [data-state="unknown"] { color: var(--brand-pending); }
@@ -42,18 +229,18 @@ h1 {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  [data-slot="button"]:not([aria-disabled="true"]):hover {
+  :is(button, .shell a):not([aria-disabled="true"]):hover {
     text-decoration: underline;
     text-underline-offset: 0.2em;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  [data-slot="button"]:not(:focus-visible) {
+  :is(button, .shell a):not(:focus-visible) {
     transition: transform var(--og-press-ms) var(--og-motion-out);
   }
 
-  [data-slot="button"]:not(:focus-visible, [aria-disabled="true"]):active {
+  :is(button, .shell a):not(:focus-visible, [aria-disabled="true"]):active {
     transform: scale(.97);
   }
 }

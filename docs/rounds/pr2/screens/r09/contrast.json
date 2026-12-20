@@ -1,0 +1,19 @@
+{
+  "forcedColors": true,
+  "reducedMotion": true,
+  "keyboardUnlock": true,
+  "unlockOutline": [
+    "solid",
+    3,
+    "rgba(5, 0, 73, 0.8)"
+  ],
+  "commandOutline": [
+    "solid",
+    3,
+    "rgba(5, 0, 73, 0.8)"
+  ],
+  "commandNavigationAndFocus": true,
+  "shortcutOptOutAndEscape": true,
+  "horizontalOverflow": false,
+  "pageErrors": 0
+}

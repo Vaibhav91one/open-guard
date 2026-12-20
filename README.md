@@ -1,6 +1,6 @@
 # Open Guard
 
-This foundation checks whether the local server can query its in-memory SQLite database. It does not start reviews or access repositories. The only API is `GET /api/health`: `200` with `{"ready":true}` or `503` with `{"ready":false}`. API misses return JSON 404.
+Open Guard is a local, single-owner workspace. Runs is empty: this version cannot start reviews or access repositories. **Check status** verifies the in-memory SQLite database. `GET /api/health` remains a public loopback readiness check (`200` ready, `503` unavailable). API misses return JSON 404.
 
 ## Run locally
 
@@ -12,7 +12,12 @@ npm run build
 npm start
 ```
 
-Open the loopback address printed at startup. Only `HOST=127.0.0.1` is accepted. `PORT` defaults to 3000 and accepts decimal values from 1 through 65535. Stop with Ctrl+C to close the listener and database.
+Start in a private interactive terminal, without redirection or recording. Open the exact loopback address printed at startup and enter the one-use startup secret in **Unlock**. Do not share, save or capture the secret. Only `HOST=127.0.0.1` is accepted. `PORT` defaults to 3000 and accepts decimal values from 1 through 65535. Stop with Ctrl+C to close the listener and database.
+
+- `GET /api/session` checks the session or issues a 15-minute challenge. `POST /api/unlock` requires the matching cookie, CSRF header and exact local Origin. Incorrect attempts are spaced one second apart, with a one-minute lockout after five failures.
+- Unlock rotates the cookie and CSRF token. The server keeps one session in memory, expiring eight hours after unlock. Use a browser that supports Secure cookies on IPv4 loopback. If the session expires, the cookie is lost or the secret has already been used, restart the server for a new secret and check again.
+- Loopback cookies are scoped to the host, not the port. Port-specific names avoid collisions, but do not isolate cookies from other services on `127.0.0.1`. Only use this browser with trusted services on that host.
+- In Runs, press **Cmd/Ctrl+K** for commands or **?** for shortcut help. J/K or the arrow keys move between commands, Enter activates one, and Escape returns focus. There are no run rows to select. Click **Shortcuts** to turn off **?**, **J** and **K** without disabling the other keys. Only this preference is saved in tab storage, so it survives reloads in that tab. If storage is unavailable, the choice applies to the current view.
 
 ## Verify
 
@@ -24,7 +29,7 @@ npm run build
 npm run test:e2e
 ```
 
-Playwright starts a separate instance of the built server on `127.0.0.1:4173`. It uses installed Chrome (also available on the hosted Ubuntu runner), not a downloaded browser. The tests use the real built page and API, with axe checks in both themes, touch emulation, keyboard and reduced motion.
+Playwright starts an isolated built server per test on an ephemeral `127.0.0.1` port. The test fixture injects a synthetic value in memory instead of running the interactive entry point. It uses installed Chrome (also available on the hosted Ubuntu runner), not a downloaded browser. The tests use the real built page and API, with axe checks in both themes, touch emulation, keyboard and reduced motion.
 
 ## Brand tokens
 
