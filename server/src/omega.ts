@@ -7,8 +7,9 @@ import { echoPort, loopback } from './config.js'
 // Reserve a dedicated echo-only entry. Never fall back to a project's default
 // workflow, assistant, model or tools. No caller input goes into the job.
 const entry = 'open-guard-echo'
-const acknowledgment = z.object({
-  id: z.string().min(1).max(128).regex(/^[a-zA-Z0-9_-]+$/),
+export const echoWorkerId = z.string().min(1).max(128).regex(/^[a-zA-Z0-9_-]+$/)
+export const acknowledgment = z.object({
+  id: echoWorkerId,
   entryId: z.literal(entry),
   model: z.object({ effective: z.literal('echo') }),
   metadata: z.object({ openGuardRunId: z.uuidv4() }),
@@ -31,6 +32,48 @@ function readToken(path: string) {
     if (/^[A-Za-z0-9._~+/-]+=*$/.test(value)) return value
   } finally {
     closeSync(fd)
+  }
+}
+
+// No verb, URL, query or caller-supplied headers in the read capability. The
+// two reads share one deadline, including connection setup and body delivery.
+export type ReadEcho = (workerId: string, part: 'run' | 'trace', signal: AbortSignal) => Promise<unknown>
+const readLimit = 64 * 1024
+
+export function echoReader(tokenFile: string | undefined, port = echoPort): ReadEcho {
+  z.int().min(1).max(65535).parse(port)
+  return async (workerId, part, signal) => {
+    if (signal.aborted || !echoWorkerId.safeParse(workerId).success) return
+    try {
+      const token = tokenFile && readToken(tokenFile)
+      if (!token || workerId.includes(token)) return
+      const path = `/studio/v1/runs/${workerId}${part === 'trace' ? '/trace' : ''}`
+      const response = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
+        const req = request({
+          hostname: loopback, port, agent: false, method: 'GET', path, signal, maxHeaderSize: 8192,
+          headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+        }, resolve)
+        req.on('error', reject)
+        req.end()
+      })
+      try {
+        const types = response.headersDistinct['content-type']
+        if (response.statusCode !== 200 || response.headers['content-encoding'] !== undefined ||
+            types?.length !== 1 || !/^application\/json(?:;\s*charset=utf-8)?$/i.test(types[0]!) ||
+            Number(response.headers['content-length']) > readLimit) return
+        const chunks: Buffer[] = []
+        let bytes = 0
+        for await (const chunk of response) {
+          bytes += chunk.length
+          if (bytes > readLimit || signal.aborted) return
+          chunks.push(chunk)
+        }
+        if (!response.complete || signal.aborted) return
+        return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)))
+      } finally {
+        response.destroy()
+      }
+    } catch { /* Never expose transport, token file or JSON errors. */ }
   }
 }
 

@@ -231,6 +231,21 @@ test.describe('320px dark touch', () => {
     expect(check.attempts()).toBe(2)
     await checkAccessibility(page)
   })
+
+  test('wrapped readiness feedback stays fully visible with wider font metrics', async ({ page }) => {
+    const check = await holdFirstCheck(page, route => route.abort())
+    const button = await openStatus(page)
+    // Exercise extra line wrapping even on platforms with a compact system font.
+    await page.addStyleTag({ content: ':root { --brand-font: monospace; }' })
+    const status = page.getByRole('status')
+    await expect(button).toBeInViewport({ ratio: 1 })
+    await button.tap()
+    await expect(status).toHaveText('Checking the server and database…')
+    await expect(status).toBeInViewport({ ratio: 1 })
+    check.release()
+    await expect(status).toHaveText('Could not verify readiness. Check the local server and try again.')
+    await expect(status).toBeInViewport({ ratio: 1 })
+  })
 })
 
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {

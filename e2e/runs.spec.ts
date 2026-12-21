@@ -195,6 +195,64 @@ test('Runs history keeps a blocked receipt visibly stale after a failed refresh 
   expect(history.methods).toEqual(['GET', 'GET', 'GET'])
 })
 
+for (const focus of ['summary', 'View run', 'retained row', 'Commands', 'hidden tab', 'unfocused window']) {
+  test(`history poll evicts the oldest of 50 with focus on ${focus}`, async ({ page }) => {
+    const runs: Run[] = Array.from({ length: 51 }, (_, i) => ({
+      ...input, id: randomUUID(), replayKey: randomUUID(), status: 'Acknowledged', version: 2,
+      createdAt: new Date(Date.UTC(2026, 0, 1, 12, 0, 50 - i)).toISOString(),
+    }))
+    const history = await holdHistoryRead(page, 2, (route, read) =>
+      route.fulfill({ json: { runs: read === 1 ? runs.slice(1) : runs.slice(0, 50) } }))
+    await page.clock.install()
+    await openStatus(page)
+    const rows = page.locator('.recent li')
+    const oldest = page.locator(`a[href="/runs/${runs[50]!.id}"]`)
+    const refresh = page.getByRole('button', { name: 'Refresh list' })
+    await expect(rows).toHaveCount(50)
+    await expect(oldest).toBeVisible()
+    await page.keyboard.press('ArrowUp')
+    await expect(rows.last().locator('summary')).toBeFocused()
+    if (focus === 'View run') await page.keyboard.press('Tab')
+    await page.clock.fastForward(10_000)
+    await expect(refresh).toBeDisabled()
+    await expect(focus === 'View run' ? oldest : rows.last().locator('summary')).toBeFocused()
+
+    // Change focus or foreground state after the poll starts, before it commits.
+    const retained = rows.nth(48).locator('summary')
+    const command = page.getByRole('button', { name: 'Go to Runs' })
+    if (focus === 'retained row') {
+      await page.keyboard.press('ArrowUp')
+      await expect(retained).toBeFocused()
+    } else if (focus === 'Commands') {
+      await page.keyboard.press('Control+k')
+      await expect(command).toBeFocused()
+    } else if (focus === 'hidden tab') {
+      await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true }) })
+    } else if (focus === 'unfocused window') {
+      await page.evaluate(() => { document.hasFocus = () => false })
+    }
+    history.release()
+    await expect(oldest).toHaveCount(0)
+    await expect(rows).toHaveCount(50)
+    await expect(rows.first().locator('a')).toHaveAttribute('href', `/runs/${runs[0]!.id}`)
+    expect(history.methods).toEqual(['GET', 'GET'])
+    if (focus === 'retained row') await expect(rows.last().locator('summary')).toBeFocused()
+    else if (focus === 'Commands') {
+      await expect(command).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('heading', { level: 1, name: 'Runs' })).toBeFocused()
+    } else if (focus === 'hidden tab' || focus === 'unfocused window') {
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+    } else {
+      const title = page.getByRole('heading', { name: 'Recent runs' })
+      await expect(title).toBeFocused()
+      await expect(title).toBeInViewport({ ratio: 1 })
+      await page.keyboard.press('Tab')
+      await expect(refresh).toBeFocused()
+    }
+  })
+}
+
 test('bounded limits reject invalid entries and review the fixed local scope without starting', async ({ page }) => {
   let starts = 0
   page.on('request', request => {
@@ -391,6 +449,191 @@ for (const touch of [true, false]) {
     })
   })
 }
+
+test('an open start review stays modal and keeps focus across the Runs layout breakpoint', async ({ page }) => {
+  await openStatus(page)
+  let posts = 0
+  page.on('request', request => { if (request.method() === 'POST') posts++ })
+  const start = await review(page, 'keyboard')
+  await page.keyboard.press('Tab')
+  await expect(start).toBeFocused()
+  for (const width of [999, 1000]) {
+    await page.setViewportSize({ width, height: 900 })
+    // Wait for the ResizeObserver-driven DOM reorder, not just the CSS reflow.
+    await expect(page.locator(width === 999 ? '.start:first-child' : '.start:last-child')).toBeVisible()
+    await expect(page.locator('dialog:modal')).toBeVisible()
+    await expect(start).toBeFocused()
+  }
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Review limits' })).toBeFocused()
+  expect(posts).toBe(0)
+})
+
+for (const [name, shortcut, panel] of [
+  ['Retry', 'Control+k', 'Commands'], ['Retry events', '?', 'Keyboard shortcuts'],
+] as const) {
+  test(`${panel} keeps focus when polling removes ${name} and restores Run detail on Escape`, async ({ page, site }) => {
+    const run: Run = { ...input, id: randomUUID(), createdAt: '2026-01-01T12:00:00.000Z', status: 'Requested', version: 1 }
+    const api = `/api/runs/${run.id}`
+    const event = { sequence: 1, time: run.createdAt, kind: 'Recorded', step: 'start', summary: 'Local request recorded.' }
+    const snapshot = { events: [event], log: event.summary, crew: [] }
+    const details = [
+      { json: { run, events: [], log: '', crew: [] } },
+      name === 'Retry' ? { status: 503 } : { json: { run, ...snapshot } },
+      { json: { run: { ...run, status: 'Acknowledged', version: 2 }, ...snapshot } },
+    ]
+    await page.route('**/*', (route, request) => {
+      const { origin, pathname, search } = new URL(request.url())
+      if (origin !== site.url || (request.method() !== 'GET' && pathname !== '/api/unlock')) return route.abort()
+      if (!pathname.startsWith('/api/runs')) return route.continue()
+      if (pathname === api && details.length) return route.fulfill(details.shift()!)
+      if (pathname + search === `${api}/events?cursor=0`) return route.fulfill({ json: { runId: run.id, events: [event], nextCursor: 1 } })
+      if (pathname + search === `${api}/events?cursor=1`) return route.fulfill({ status: 503 })
+      return route.abort()
+    })
+
+    await page.clock.install({ time: new Date(run.createdAt) })
+    await page.goto(`/runs/${run.id}`)
+    await expect(page.getByLabel('Startup secret')).toBeFocused()
+    await page.clock.pauseAt(new Date('2026-01-01T12:01:00.000Z'))
+    await enterFixture(page)
+    await page.keyboard.press('Enter')
+    // The first event comes only from the completed cursor read, which schedules the next poll.
+    await expect(page.getByText(event.summary)).toBeVisible()
+    await page.clock.fastForward(2000)
+    const retry = page.getByRole('button', { name, exact: true })
+    await expect(retry).toBeEnabled()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await expect(retry).toBeFocused()
+
+    const dialog = page.getByRole('dialog', { name: panel })
+    const inside = panel === 'Commands' ? dialog.getByRole('button', { name: 'Go to Runs' }) : dialog.getByRole('heading')
+    await page.keyboard.press(shortcut)
+    await expect(inside).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(retry).toBeFocused()
+    await page.keyboard.press(shortcut)
+    await expect(inside).toBeFocused()
+    await page.clock.fastForward(2000)
+    await expect(page.getByText('Acknowledged', { exact: true })).toBeVisible()
+    await expect(page.getByText(name, { exact: true })).toHaveCount(0)
+    await expect(page.locator('dialog:modal')).toBeVisible()
+    await expect(inside).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 1, name: 'Run detail' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('link', { name: 'Back to Runs' })).toBeFocused()
+  })
+}
+
+for (const width of [320, 1440]) {
+  test(`fixture controls keep cancellation secondary and keyboard safe at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await openStatus(page)
+    const run = { ...input, id: randomUUID(), createdAt: new Date().toISOString(), version: 2, status: 'Acknowledged' }
+    const api = `/api/runs/${run.id}`
+    const writes: string[] = []
+    let key: string | undefined
+    // Intercept the whole run API. No worker listener or dispatch, even on an unexpected request.
+    await page.route('**/api/runs/**', route => {
+      const request = route.request()
+      const { pathname } = new URL(request.url())
+      if (request.method() === 'POST') {
+        writes.push(pathname)
+        key = request.postDataJSON().replayKey
+        return route.abort()
+      }
+      if (pathname === `${api}/events`) return route.fulfill({ json: { runId: run.id, events: [], nextCursor: 0 } })
+      if (pathname !== api) return route.abort()
+      const version = key ? 3 : 2
+      const controls = key ? { latest: { verb: 'cancel', replayKey: key, status: 'Requested' } }
+        : { verified: { state: 'Running', canPause: true } }
+      return route.fulfill({ json: { run: { ...run, version }, events: [], log: '', crew: [],
+        controls: { runId: run.id, version, ...controls } } })
+    })
+    await page.goto(`/runs/${run.id}`)
+    const region = page.getByRole('region', { name: 'Run controls' })
+    const cancel = region.getByRole('button', { name: 'Cancel run' })
+    await expect(cancel).toBeEnabled()
+    await cancel.focus()
+    await page.keyboard.press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Cancel run?' })
+    const keep = dialog.getByRole('button', { name: 'Keep run' })
+    await expect(keep).toBeFocused()
+    await expect(dialog).toContainText('Prior drafts remain')
+    await expect(page.locator('dialog:modal')).toBeVisible()
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+    await checkAccessibility(page)
+    await page.keyboard.press('Escape')
+    await expect(cancel).toBeFocused()
+    expect(writes).toEqual([])
+    await page.keyboard.press('Enter')
+    await expect(keep).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(dialog.getByRole('button', { name: 'Cancel run' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(region.getByRole('status')).toContainText('Cancel: Requested')
+    await expect(page.getByText('Version 3')).toBeVisible()
+    await page.reload()
+    await expect(region.getByRole('status')).toContainText('Cancel: Requested')
+    await expect(region.getByRole('button', { name: /run$/i })).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    expect(writes).toEqual([`${api}/cancel`])
+  })
+}
+
+test('a narrow Runs view links to one owner snapshot and resumes only that ID after restart', async ({ page, site }) => {
+  await page.setViewportSize({ width: 320, height: 844 })
+  await openStatus(page)
+  const start = page.getByRole('heading', { name: 'Start a run' })
+  await expect(start).toBeInViewport({ ratio: 1 })
+  for (const name of ['Local status', 'Recent runs']) {
+    const section = page.getByRole('heading', { name })
+    expect((await start.boundingBox())!.y).toBeLessThan((await section.boundingBox())!.y)
+  }
+  const confirm = await review(page)
+  await confirm.click()
+  const row = page.getByRole('listitem')
+  await expect(row.locator('time')).toHaveText(/\d{4}-\d\d-\d\d .* UTC/)
+  const link = row.getByRole('link', { name: /View run/ })
+  const path = (await link.getAttribute('href'))!
+  expect(path).toMatch(/^\/runs\/[a-f0-9-]{36}$/)
+  const writes: string[] = []
+  page.on('request', request => {
+    if (request.method() !== 'GET') writes.push(new URL(request.url()).pathname)
+  })
+  await link.click()
+  const events = page.getByRole('region', { name: 'Recent events' })
+  await expect(page).toHaveURL(site.url + path)
+  await expect(page.getByRole('heading', { level: 1, name: 'Run detail' })).toBeFocused()
+  await expect(events.getByRole('listitem')).toHaveCount(2)
+  await expect(events.locator('time').last()).toContainText('UTC')
+  await expect(page.getByRole('region', { name: 'Crew' })).toContainText('No verified crew')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await checkAccessibility(page)
+  await site.restart()
+  const unlock = await page.goto(`${path}?returnTo=/other`)
+  const redirect = await unlock?.request().redirectedFrom()?.response()
+  expect(redirect?.status()).toBe(302)
+  expect(redirect?.headers()['cache-control']).toBe('no-store')
+  expect(redirect?.headers().location).toBe(`/unlock?run=${path.split('/').at(-1)}`)
+  await expect(page.getByLabel('Startup secret')).toBeFocused()
+  await expect(events).toHaveCount(0)
+  await enterFixture(page)
+  await page.keyboard.press('Enter')
+  await expect(events.getByRole('listitem')).toHaveCount(2)
+  await expect(page).toHaveURL(site.url + path)
+  const shell = await page.reload()
+  expect(shell?.status()).toBe(200)
+  expect(shell?.headers()['cache-control']).toBe('no-store')
+  await expect(events.getByRole('listitem')).toHaveCount(2)
+  await page.getByRole('link', { name: 'Back to Runs' }).click()
+  await expect(link).toBeVisible()
+  expect(writes).toEqual(['/api/unlock'])
+})
 
 test('missing adapter persists a blocked attempt without claiming a successful start', async ({ page }) => {
   await openStatus(page)

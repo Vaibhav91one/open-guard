@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { openLedger } from './ledger.js'
-import { echoClient } from './omega.js'
+import { echoClient, echoReader } from './omega.js'
 import { createOwner } from './owner.js'
 import { buildSite } from './site.js'
 import { readConfig } from './config.js'
@@ -17,7 +17,7 @@ async function start() {
   }
   const secret = randomBytes(32).toString('base64url')
   const db = openLedger(join(homedir(), '.open-guard'))
-  const app = buildSite(createOwner(secret), db, echoClient(tokenFile))
+  const app = buildSite(createOwner(secret), db, echoClient(tokenFile), echoReader(tokenFile))
 
   try {
     const address = await app.listen(listen)

@@ -108,3 +108,33 @@ Redacted prompt and outcome log. Tests used owner-local synthetic data; no crede
 | 08 | Verify visible focus, dialog consequences, actual headed device profiles, and reduced motion. Correct the first headed press failure without weakening the check. | Seven headed cases passed on the corrected candidate. |
 | 09 | Prove latest-50 versus exact lookup, preserve acknowledgments, and show reads do not write or dispatch. | Runner exit 1, cause unverified. Candidate reviewed and independently passed. |
 | 10 | Audit the full diff, preserve the narrow local scope, and avoid edits unless a concrete bug warrants them. | Runner exit 1, cause unverified; no source changes observed. Root verified the exact candidate separately. |
+
+## PR4 Run detail
+
+- R01 backend checkpoint: after the original provider reset, Tirion implemented the owner-authenticated, bounded run-detail read from the local ledger. The provider probe and build exited 0. Root verified typecheck, lint, and 159 Vitest tests on Node 22.18.0; the narrow route suite passed 10 tests. Backend diff SHA-256: 66279af4db8e58d53f6a7b4011955493392384c6ac0f86745b778100eff993dd. Independent reviews are pending; this is not a completed round.
+- R01 backend checkpoint: both independent reviews passed the exact four-file candidate, limited to the read-only backend. Blind Sol noted the dedicated cursor endpoint still needs implementing. Keep "Recent events" honest, render strings literally, and sanitize any future external worker data before storage.
+- R01d: Tirion added validated detail deep links, light read-only detail, separate event cursor, polling and narrow Start-first layout. Node 22.18.0: typecheck, lint, build, 175 Vitest, 51 Playwright, and eight headed checks passed. The visual cases mainly cover Runs; true touch/emulated detail and keyboard order remain open. Astra requested fixes to retained event integrity and manual retry focus, plus clarification of one-in-flight; blind Sol identified real-touch and keyboard coverage gaps. No completed round or controls claimed.
+
+- R01e: both reviewers confirmed history retention and manual recovery coverage, but found that automatic recovery can drop focus from a disappearing Retry button. Pinned checks passed: 193 Vitest, 58 Playwright, and 14 headed tests (42 screenshots); sampled dark desktop and 390 touch detail visually. Product fingerprint 9b3f251a79fdc00caabbc7a9dd30ce2dad7523cc47e40889d0c6011d57b1bd07. R01f asks Tirion to close the focus gap; round one remains open.
+
+- R01f runner exited 1 after saving a breakpoint regression; the auto recovery focus coverage was still missing on reconnect. R01f2 resumed only the missing correction with the original configured Tirion provider; no new round counted.
+
+- R01f2 exact source fingerprint 044cce54254562b28f74c6f9b30f0ca17e7046364d429165595a78ae9704ec53: five gates and additional headed suite passed on Node 22.18.0 (198 Vitest, 59 Playwright, 14 headed). Both direct Retry paths now preserve focus. Blind Sol found, and Astra independently confirmed, a detached retry opener after polling while Commands/Shortcuts is open. R01f3 requests the narrow fix and regression; round one remains open.
+
+- R01f3 closed the detached dialog opener regression. Exact product fingerprint 64723258e7d1f5126e74a136e7bf2ea79546beb431ccc2f082a03680b00d8ce8: Astra extra-high and independent Sol both passed; Node 22.18.0 pinned checks passed (198 Vitest, 61 Playwright, 16 headed). R01g starts backend controls with local fakes only. Read-only checkpoint accepted; no full PR4 round counted yet.
+
+- R01g fixture-only controls backend: both independent reviewers passed exact fingerprint 8ca12bf0b4e6d98e919c5541fde3442d90e109940be221c510878684434be19f, with 203 Vitest, 61 Playwright and 14 headed checks passing on Node 22.18.0. No live adapter; restart verifies safe hold only. Both reviewers requested a deterministic timeout/late valid receipt check before sign-off. R01h starts that test and the gated run-detail projection. No full round counted.
+
+- R01h: requested a deterministic timeout/late-receipt test and fixture-only owner controls. Verified the 4s deadline with fake time and a late exact receipt: one dispatch, still Requested. Detail now separates committed control evidence from currently verified capability. Confirmations use the existing POST routes; lost responses reconcile by reading only, with a per-run tab hold across reload. Node 22.18.0: typecheck, lint, build and 114 focused Vitest tests passed. Added 320/1440 Playwright keyboard and axe cases; browser execution and independent review remain unverified. No live worker or recovery claim.
+
+- R01h exact 44ef783305b20427d09fa64ae2db346609deb465e7dd9b781b4b48430fee2828: 209 Vitest, 63 Playwright, 14 headed (existing read-only visual states) passed on Node 22.18.0. Timeout/late ACK fixture passed. Both reviewers requested exact historical ACK recovery when a newer command supersedes it; Sol also found the never-sent marker recovery gap. R01i fixes both. Installed Omega 1.5.0 static API review found no documented expected-checkpoint, expected-version or replay-key guards for native pause/simple resume/cancel. Keep native dispatch disabled rather than infer this guarantee from a preflight GET. No full round counted.
+
+- PR4 R06: Tirion restarted with `deepseek-v4.1-flash` via `opencode_go` because Codex was capped; serving model and build result pending. Exact candidate still needs Astra and blind Sol review.
+
+- PR4 R06: DeepSeek Flash was requested through OpenCode Go during the Codex cap. Tirion exited 1 but left candidate `72b697a4` with snapshot browser fixtures; exact gates and reviews started before any further build.
+
+- PR4 R07: Started Tirion on the original configured Astra after the reset window, with no provider override; build in progress.
+
+- PR4 R08: Configured Astra route requested for the narrow documentation and evidence audit; no fallback override.
+
+- PR4 R09: Configured Astra route requested for isolated lifecycle regression evidence and the precise no-new-marker wording from R08 review.
