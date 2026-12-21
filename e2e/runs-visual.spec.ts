@@ -32,6 +32,10 @@ const paused: ControlSnapshot = {
 }
 const maxScale = 0.98
 
+function shouldSaveEvidence(headless: boolean) {
+  return !headless || process.env.OPEN_GUARD_VISUAL_EVIDENCE === '1'
+}
+
 async function expectLocalAcknowledgment(recent: Locator) {
   const row = recent.getByRole('listitem')
   await expect(row).toHaveCount(1)
@@ -179,7 +183,7 @@ for (const [profile, width, height, colorScheme, input, reducedMotion] of profil
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
         await expect(page.getByLabel('Startup secret')).toHaveCount(0)
         await expect(main).not.toContainText(receipt.replayKey)
-        if (!headless) {
+        if (shouldSaveEvidence(headless)) {
           await page.screenshot({ path: info.outputPath(`${profile}-${state}.png`), scale: 'css' })
           if (touch) await page.screenshot({ path: info.outputPath(`${profile}-${state}-full.png`), fullPage: true, scale: 'css' })
         }
@@ -230,7 +234,7 @@ for (const [profile, width, height, colorScheme, input, reducedMotion] of profil
       await expect(view).toBeVisible()
       expect(reads).toEqual(['/api/runs', `/api${detailPath}`, '/api/runs'])
       expectClean()
-      if (!headless) writeFileSync(info.outputPath(`${profile}-detail-checks.json`), JSON.stringify({
+      if (shouldSaveEvidence(headless)) writeFileSync(info.outputPath(`${profile}-detail-checks.json`), JSON.stringify({
         profile, channel, version: browser.version(), headless, media, device: touch ? device : undefined,
         input, headings, tabOrder, reads, runs, detail,
       }, null, 2))
@@ -305,7 +309,7 @@ for (const [profile, width, height, colorScheme, input, reducedMotion] of profil
         await expect(page.getByRole('dialog')).toHaveCount(0)
         await evidence.scrollIntoViewIfNeeded()
         await expect(evidence).toBeVisible()
-        if (!headless) {
+        if (shouldSaveEvidence(headless)) {
           await page.screenshot({ path: info.outputPath(`${profile}-${state}.png`), scale: 'css' })
           if (touch) await page.screenshot({ path: info.outputPath(`${profile}-${state}-full.png`), fullPage: true, scale: 'css' })
         }
@@ -367,7 +371,7 @@ for (const [profile, width, height, colorScheme, input, reducedMotion] of profil
       expect(controlRequests).toEqual([])
       for (const state of states) expect(state).toMatchObject({ controlRequests: [], sessionStorage: 0 })
       expectClean()
-      if (!headless) writeFileSync(info.outputPath(`${profile}-snapshot-checks.json`), JSON.stringify({
+      if (shouldSaveEvidence(headless)) writeFileSync(info.outputPath(`${profile}-snapshot-checks.json`), JSON.stringify({
         profile, channel, version: browser.version(), headless, device: touch ? device : undefined, media,
         reads, controlRequests, states,
       }, null, 2))
@@ -432,7 +436,7 @@ for (const [profile, width, height, colorScheme, input, reducedMotion] of profil
       expect(controlRequests).toEqual([])
       await checkAccessibility(page)
       expectClean()
-      if (!headless) await page.screenshot({ path: info.outputPath(`${profile}-snapshot-transition.png`), scale: 'css' })
+      if (shouldSaveEvidence(headless)) await page.screenshot({ path: info.outputPath(`${profile}-snapshot-transition.png`), scale: 'css' })
     })
     if (focused) test('default site explains disabled controls without sending requests', async ({ page, site, headless }, info) => {
       const { expectClean } = monitor(page)
@@ -483,7 +487,7 @@ for (const [profile, width, height, colorScheme, input, reducedMotion] of profil
       expect(await page.evaluate(() => sessionStorage.length)).toBe(0)
       expect(unexpected).toEqual([])
       expectClean()
-      if (!headless) await page.screenshot({ path: info.outputPath(`${profile}-controls-unavailable.png`), scale: 'css' })
+      if (shouldSaveEvidence(headless)) await page.screenshot({ path: info.outputPath(`${profile}-controls-unavailable.png`), scale: 'css' })
     })
 
     async function openControls(page: Page, url: string, headless: boolean, snapshot: () => ControlSnapshot) {
@@ -533,7 +537,7 @@ for (const [profile, width, height, colorScheme, input, reducedMotion] of profil
         await expect(page.getByRole('main')).not.toContainText(receipt.replayKey)
         const key = snapshot().latest?.replayKey
         if (key) await expect(page.getByRole('main')).not.toContainText(key)
-        if (!headless) await page.screenshot({ path: test.info().outputPath(`${profile}-control-${state}.png`), scale: 'css' })
+        if (shouldSaveEvidence(headless)) await page.screenshot({ path: test.info().outputPath(`${profile}-control-${state}.png`), scale: 'css' })
         return checkAccessibility(page)
       }
       await region.scrollIntoViewIfNeeded()
@@ -578,7 +582,7 @@ for (const [profile, width, height, colorScheme, input, reducedMotion] of profil
         }
         expect(writes).toEqual([])
         expectClean()
-        if (!headless) writeFileSync(info.outputPath(`${profile}-control-${isPaused ? 'paused-' : ''}checks.json`), JSON.stringify({
+        if (shouldSaveEvidence(headless)) writeFileSync(info.outputPath(`${profile}-control-${isPaused ? 'paused-' : ''}checks.json`), JSON.stringify({
           profile, version: browser.version(), headless, device: touch ? device : undefined, media, writes, checks,
         }, null, 2))
       })
@@ -634,7 +638,7 @@ for (const [profile, width, height, colorScheme, input, reducedMotion] of profil
       const checks = [await capture('requested')]
       expect(writes).toEqual([`POST ${api}/pause`])
       expect(errors.sort()).toEqual(['POST pause 503', 'Pause 503 diagnostic'])
-      if (!headless) writeFileSync(info.outputPath(`${profile}-control-requested-checks.json`), JSON.stringify({
+      if (shouldSaveEvidence(headless)) writeFileSync(info.outputPath(`${profile}-control-requested-checks.json`), JSON.stringify({
         profile, version: browser.version(), headless, device: touch ? device : undefined, media, writes, errors, checks,
       }, null, 2))
     })
@@ -680,7 +684,7 @@ for (const [profile, width, height, colorScheme, input, reducedMotion] of profil
           scrollY, scrollTop: el.scrollTop, pageWidth: document.documentElement.scrollWidth, overflow: el.scrollWidth - el.clientWidth,
         }))
         expect(layout).toMatchObject({ pageWidth: width, overflow: 0 })
-        if (!headless) await page.screenshot({ path: info.outputPath(`${profile}-${state}.png`), scale: 'css' })
+        if (shouldSaveEvidence(headless)) await page.screenshot({ path: info.outputPath(`${profile}-${state}.png`), scale: 'css' })
         const accessibility = await scope.ariaSnapshot()
         const axe = await checkAccessibility(page)
         return { ...layout, filled, accessibility, axe }
@@ -742,7 +746,7 @@ for (const [profile, width, height, colorScheme, input, reducedMotion] of profil
       const returned = await capture('return', body, review, 'Review limits')
       expect(runsMethods).toEqual(['GET'])
       expectClean()
-      if (!headless) writeFileSync(info.outputPath(`${profile}-checks.json`), JSON.stringify({
+      if (shouldSaveEvidence(headless)) writeFileSync(info.outputPath(`${profile}-checks.json`), JSON.stringify({
         profile, channel, version: browser.version(), headless, media, input, press, initial, confirmation, returned, runsMethods,
       }, null, 2))
     })

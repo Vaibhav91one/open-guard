@@ -32,7 +32,7 @@ export function openLedger(directory: string) {
 
 // Only synchronous local changes belong inside this boundary. A crash after
 // reservation leaves a durable Requested record, never permission to redispatch.
-function transaction<T>(db: DatabaseSync, write: () => T): T {
+export function transaction<T>(db: DatabaseSync, write: () => T): T {
   db.exec('BEGIN IMMEDIATE')
   try {
     const result = write()

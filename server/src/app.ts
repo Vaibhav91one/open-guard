@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import { loopback } from './config.js'
 import type { LoopbackWorker } from './control.js'
+import { registerFixReview, type FixReviewFixture } from './fix-review-api.js'
 import type { Owner } from './owner.js'
 import type { ReadEcho, StartEcho } from './omega.js'
 import { registerRuns } from './runs.js'
@@ -63,5 +64,13 @@ export function buildServer(owner: Owner, db = new DatabaseSync(':memory:'),
   })
 
   app.setNotFoundHandler((_request, reply) => reply.code(404).send({ error: 'Not found' }))
+  return app
+}
+
+// Explicit synthetic entry point only. Neither the ordinary server nor buildSite
+// infers access from ledger contents, and this builder accepts no effect adapter.
+export function buildFixReviewServer(owner: Owner, fixture: FixReviewFixture) {
+  const app = buildServer(owner, fixture.db)
+  registerFixReview(app, owner, fixture)
   return app
 }

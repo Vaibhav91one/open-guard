@@ -2,6 +2,7 @@ import { eventLimit } from '../../server/src/run-contract'
 import { RunFacts, RunStatus, RunTime } from './RunFacts'
 import { RunLink } from './RunLink'
 import { RunControls } from './RunControls'
+import { FixList } from './FixReview'
 import { useRunDetail, type DetailAccess } from './useRunDetail'
 
 type Detail = ReturnType<typeof useRunDetail>
@@ -75,7 +76,7 @@ function WorkerEvidence({ omega }: Pick<Detail, 'omega'>) {
   </div>
 }
 
-export function RunDetail(access: DetailAccess) {
+export function RunDetail({ synthetic, ...access }: DetailAccess & { synthetic?: boolean }) {
   const view = useRunDetail(access)
   const { run, problem, retry } = view
   return <div className="run-detail">
@@ -93,6 +94,7 @@ export function RunDetail(access: DetailAccess) {
       <p>Created <RunTime value={run.createdAt} /></p>
       <RunFacts run={run} echo={!view.controls && !view.pendingControl} />
     </div>}
+    {synthetic && run && !problem && <FixList runId={run.id} {...access} />}
     <RunControls {...view} />
     {run && <div className="dashboard">
       <RecentEvents {...view} />

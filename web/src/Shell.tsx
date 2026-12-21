@@ -2,6 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type Keyboard
 import { Wordmark } from './components/Wordmark'
 import { Runs, type RunAccess } from './Runs'
 import { RunDetail } from './RunDetail'
+import { FixReview } from './FixReview'
 import type { DetailAccess } from './useRunDetail'
 import { RunLink, RunNavigation } from './RunLink'
 
@@ -41,8 +42,8 @@ function SessionExpiry({ expiresAt, deadline }: { expiresAt: number; deadline: n
   return <p className="expiry">Session ends in <time dateTime={new Date(expiresAt).toISOString()}>{remaining}</time></p>
 }
 
-export function Shell({ expiresAt, deadline, runId, neverSent, ...access }: RunAccess & {
-  expiresAt: number; deadline: number; runId: string | null; neverSent: DetailAccess['neverSent']
+export function Shell({ expiresAt, deadline, runId, fixId, synthetic, neverSent, ...access }: RunAccess & {
+  expiresAt: number; deadline: number; runId: string | null; fixId?: string; synthetic?: boolean; neverSent: DetailAccess['neverSent']
 }) {
   const [panel, setPanel] = useState<Panel | null>(null)
   const [singleKeys, setSingleKeys] = useState(initialSingleKeys)
@@ -91,7 +92,7 @@ export function Shell({ expiresAt, deadline, runId, neverSent, ...access }: RunA
 
   return (
     <div className="shell">
-      <a className="skip" href="#runs">Skip to {runId ? 'run detail' : 'Runs'}</a>
+      <a className="skip" href="#runs">Skip to {fixId ? 'fix review' : runId ? 'run detail' : 'Runs'}</a>
       <aside className="sidebar">
         <Wordmark />
         <nav aria-label="Workspace">
@@ -110,8 +111,9 @@ export function Shell({ expiresAt, deadline, runId, neverSent, ...access }: RunA
           </button>
         </header>
         <main className="workspace">
-          <h1 id="runs" ref={heading} tabIndex={-1}>{runId ? 'Run detail' : 'Runs'}</h1>
-          {runId ? <RunDetail id={runId} neverSent={neverSent} csrf={access.csrf} loseAccess={access.loseAccess} sessionSignal={access.sessionSignal} /> : <>
+          <h1 id="runs" ref={heading} tabIndex={-1}>{fixId ? 'Fix review' : runId ? 'Run detail' : 'Runs'}</h1>
+          {runId && fixId ? <FixReview runId={runId} fixId={fixId} {...access} /> :
+            runId ? <RunDetail id={runId} synthetic={synthetic} neverSent={neverSent} {...access} /> : <>
             <p className="sr-only" aria-live="polite">{notice}</p>
             <Runs {...access} />
           </>}
