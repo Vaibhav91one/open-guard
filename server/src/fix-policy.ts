@@ -13,7 +13,7 @@ const subject = z.strictObject({
 const patch = subject.extend({
   patchDigest: z.string().regex(/^[0-9a-f]{64}$/).refine(value => value !== '0'.repeat(64)),
 })
-const proposal = z.strictObject({ action: z.literal('propose-dependency-update'), patch })
+export const fixProposal = z.strictObject({ action: z.literal('propose-dependency-update'), patch })
 type Subject = z.infer<typeof subject>
 type Patch = z.infer<typeof patch>
 
@@ -37,6 +37,9 @@ const snapshot = z.strictObject({
   }).nullable(),
 })
 
+// Run limits and usage are never part of the evidence handoff.
+export const fixEvidence = snapshot.omit({ run: true })
+
 function isUpgrade({ fromVersion, toVersion }: Subject) {
   const from = fromVersion.split('.')
   for (const [index, part] of toVersion.split('.').entries()) {
@@ -59,7 +62,7 @@ export type FixProjection = { kind: 'refused' } |
 
 // Data only: no reservation, receipt, approval or authority to publish.
 export function projectFixProposal(request: unknown, trusted: unknown): FixProjection {
-  const input = proposal.safeParse(request).data
+  const input = fixProposal.safeParse(request).data
   const facts = snapshot.safeParse(trusted).data
   if (!input || !facts) return { kind: 'refused' }
 
