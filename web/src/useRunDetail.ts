@@ -104,7 +104,7 @@ function acceptPage(current: View, { events, nextCursor }: z.infer<typeof page>)
 }
 
 type Review = Pick<Control, 'verb' | 'version'>
-type Read = (source: 'detail' | 'events' | Review) => void
+type Read = (source: 'detail' | 'events' | Review) => Promise<void>
 
 export function useRunDetail({ id, csrf, sessionSignal, loseAccess, neverSent }: DetailAccess) {
   const [view, setView] = useState(initial)
@@ -152,6 +152,8 @@ export function useRunDetail({ id, csrf, sessionSignal, loseAccess, neverSent }:
 
     // Reads and confirmations share one slot. Only an explicit review can submit;
     // all paths back from submission reconcile via the ordinary detail reader.
+    // The reader owns errors, slot release and rescheduling; synchronous UI and
+    // timer callbacks only start the work.
     const read: Read = async source => {
       if (signal.aborted || pending) return
       clearTimeout(timer)
@@ -205,7 +207,7 @@ export function useRunDetail({ id, csrf, sessionSignal, loseAccess, neverSent }:
         if (!signal.aborted) {
           setBusy(false)
           if (active(current) && current.problem !== 'missing') {
-            timer = window.setTimeout(() => read('detail'), 2000)
+            timer = window.setTimeout(() => { void read('detail') }, 2000)
           }
         }
       }
@@ -223,11 +225,11 @@ export function useRunDetail({ id, csrf, sessionSignal, loseAccess, neverSent }:
   // synchronously in the layout cleanup before a new route can publish.
   useEffect(() => {
     const read = reader.current
-    queueMicrotask(() => { if (reader.current === read) read?.('detail') })
+    queueMicrotask(() => { if (reader.current === read) void read?.('detail') })
   }, [id, csrf, loseAccess, sessionSignal, neverSent])
 
   return { ...view, busy, behind: !!view.ahead, active: active(view), verified: actionable(view),
-    confirm: (review: Review) => reader.current?.(review),
-    retry: () => reader.current?.('detail'),
-    more: () => reader.current?.('events') }
+    confirm: (review: Review) => { void reader.current?.(review) },
+    retry: () => { void reader.current?.('detail') },
+    more: () => { void reader.current?.('events') } }
 }

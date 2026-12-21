@@ -410,31 +410,50 @@ const serverNow = Date.now()
 const session = { unlocked: true, csrf: 'fixture', serverNow, expiresAt: serverNow + 60_000 }
 const rotated = { ...session, csrf: 'rotated' }
 
-it('ignores a deferred old 401 after re-unlock but honors an active Runs 401', async () => {
-  const user = userEvent.setup()
+function deferredRuns401() {
+  let notify!: () => void
+  const requested = new Promise<void>(resolve => { notify = resolve })
   let complete!: (response: Response) => void
   const pending = new Promise<Response>(resolve => { complete = resolve })
-  const expired = () => new Response(null, { status: 401 })
+  return {
+    requested,
+    read(path: string, init?: RequestInit) {
+      if (path === '/api/runs' && (init?.method ?? 'GET') === 'GET') notify()
+      return pending
+    },
+    expire: () => complete(new Response(null, { status: 401 })),
+  }
+}
+
+it('ignores a deferred old 401 after re-unlock but honors an active Runs 401', async () => {
+  const user = userEvent.setup()
+  const old = deferredRuns401()
+  const active = deferredRuns401()
   vi.stubGlobal('fetch', vi.fn()
-    .mockResolvedValueOnce(Response.json(session)).mockReturnValueOnce(pending)
+    .mockResolvedValueOnce(Response.json(session)).mockImplementationOnce(old.read)
     .mockResolvedValueOnce(Response.json({ unlocked: false, csrf: 'challenge' }))
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
     .mockResolvedValueOnce(Response.json(rotated)).mockResolvedValueOnce(list(run))
-    .mockResolvedValueOnce(expired()))
+    .mockImplementationOnce(active.read))
   render(<App />)
   await screen.findByText('Loading recent runs…')
+  await old.requested
   const calls = vi.mocked(fetch).mock.calls
   expect(calls[1]?.[0]).toBe('/api/runs')
+  expect(calls[1]?.[1]?.signal?.aborted).toBe(false)
   fireEvent.focus(window)
   await screen.findByLabelText('Startup secret')
   await user.keyboard('fixture{Enter}')
   await screen.findByText('Acknowledged')
   expect(calls[1]?.[1]?.signal?.aborted).toBe(true)
   // The mock deliberately resolves despite cancellation.
-  await act(async () => { complete(expired()) })
+  await act(async () => { old.expire() })
   expect(screen.getByText('Acknowledged')).toBeTruthy()
   expect(location.pathname).toBe('/runs')
   await user.click(button('Refresh list'))
+  await active.requested
+  expect(calls.at(-1)?.[1]?.signal?.aborted).toBe(false)
+  await act(async () => { active.expire() })
   await screen.findByText(/Unlock Open Guard to continue/)
   expect(location.pathname).toBe('/unlock')
   expect(calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url)).toEqual(['/api/unlock'])

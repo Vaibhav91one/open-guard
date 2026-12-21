@@ -308,6 +308,8 @@ dialog .close { margin-top: 1rem; }
   .status-panel button { grid-area: 1 / 2; }
   .status-panel p { grid-column: 1 / -1; }
   .status-panel [role="status"] { margin-top: .5rem; min-height: 0; }
+  /* Keep feedback next to the tapped button, ahead of the wrapping explanation. */
+  .status-panel [role="status"]:not(:empty) { grid-row: 2; }
   dialog { padding: 1rem; }
 }
 
