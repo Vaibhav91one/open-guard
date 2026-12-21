@@ -1,12 +1,14 @@
-import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type FormEvent, type Ref } from 'react'
+import { createPortal } from 'react-dom'
 import { listSize, maxCostCents, maxMinutes, target, type Run, type StartRun } from '../../server/src/run-contract'
 import { Button } from './components/ui/button'
 import { useRuns, type RunAccess } from './useRuns'
+import { cost, RunFacts, RunStatus, RunTime } from './RunFacts'
+import { RunLink } from './RunLink'
+import { LocalStatus } from './LocalStatus'
 
 export type { RunAccess }
 type Limits = StartRun['limits']
-const cost = (cents: number) => `$${(cents / 100).toFixed(2)}`
-const tone = { Acknowledged: 'ready', Requested: 'unknown', Blocked: 'blocked' }
 const holdMessage = {
   checking: 'Checking the ledger for your last start…',
   missing: 'No receipt yet for your last start. It may still arrive. New starts are on hold. Retry only checks the ledger.',
@@ -15,34 +17,60 @@ const holdMessage = {
   storage: 'Could not verify tab storage. New starts are on hold. Retry checks storage and the ledger.',
   unsaved: 'Could not save the start in this tab. Nothing was sent. Retry checks tab storage and the ledger.',
 }
-const explanation = {
-  Acknowledged: 'The local echo worker confirmed this request.',
-  Requested: 'No confirmed receipt. Do not repeat this request.',
-  Blocked: 'The local echo adapter was unavailable. Nothing was sent.',
-}
 
-function RunRow({ run }: { run: Run }) {
-  return <li>
+function RunRow({ run, ref }: { run: Run; ref: Ref<HTMLLIElement> }) {
+  return <li ref={ref}>
     <details>
       <summary>
-        <strong data-state={tone[run.status]}>{run.status}</strong>
-        <time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleString()}</time>
+        <RunStatus run={run} />
+        <RunTime value={run.createdAt} />
       </summary>
-      <p>{explanation[run.status]}</p>
-      <p>{run.fork} · {run.base}</p>
-      <p>{run.limits.minutes} min · {cost(run.limits.costCents)} · {run.limits.maxFixes} fix maximum</p>
-      <p className="run-id">Run <code>{run.id}</code></p>
+      <RunFacts run={run} />
     </details>
+    <RunLink id={run.id}>View run<span className="sr-only"> with ID {run.id}</span></RunLink>
   </li>
 }
 
 export function Runs(access: RunAccess) {
   const { runs, stale, busy, hold, message, refresh, start } = useRuns(access)
   const retry = stale || (hold && hold !== 'requested')
-  return <div className="dashboard">
+  const recentTitle = useRef<HTMLHeadingElement>(null)
+  // Check focus just before a keyed row is removed, not when the poll starts.
+  // The heading ref is already detached if the whole view is leaving.
+  const rowRef = useCallback((row: HTMLLIElement | null) => {
+    if (!row) return
+    return () => {
+      if (row.contains(document.activeElement) && !document.hidden && document.hasFocus() && !document.querySelector('dialog[open]')) {
+        recentTitle.current?.focus()
+      }
+    }
+  }, [])
+  const [stacked, setStacked] = useState(false)
+  useLayoutEffect(() => {
+    // Match the dashboard's container query, including root CSS zoom. Move
+    // one keyed form in the DOM so reading and Tab order agree at both sizes.
+    const root = document.getElementById('root')
+    if (!root) return
+    const update = () => setStacked(root.clientWidth <= 999)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(root)
+    return () => observer.disconnect()
+  }, [])
+
+  const form = <section key="start" className="start" aria-labelledby="start-title">
+    <h2 id="start-title">Start a run</h2>
+    <p className="target"><code>{target.fork}</code> · <code>{target.base}</code></p>
+    <p>Local echo only. No repository access, model charges or changes. One fix maximum.</p>
+    <LimitsForm disabled={busy || stale || !runs || !!hold} start={start} />
+    <p className="outcome" aria-live="polite" aria-atomic="true">{message}</p>
+  </section>
+  return <div className="dashboard runs">
+    {stacked && form}
+    <LocalStatus />
     <section className="recent" aria-labelledby="recent-title">
       <div className="run-heading">
-        <h2 id="recent-title">Recent runs</h2>
+        <h2 id="recent-title" ref={recentTitle} tabIndex={-1}>Recent runs</h2>
         <button aria-disabled={busy} onClick={() => { if (!busy) void refresh() }}>{retry ? 'Retry' : 'Refresh list'}</button>
       </div>
       {stale && <p role="alert" data-state="blocked">{runs ? 'This list may be out of date. Retry before starting.' : 'Could not load recent runs. Try again.'}</p>}
@@ -53,17 +81,11 @@ export function Runs(access: RunAccess) {
         <p>Review your limits to start a local echo.</p>
       </div>}
       {runs && runs.length > 0 && <>
-        <ol>{runs.map(run => <RunRow key={run.id} run={run} />)}</ol>
+        <ol>{runs.map(run => <RunRow key={run.id} run={run} ref={rowRef} />)}</ol>
         {runs.length === listSize && <p>Showing the latest {listSize} runs.</p>}
       </>}
     </section>
-    <section className="start" aria-labelledby="start-title">
-      <h2 id="start-title">Start a run</h2>
-      <p className="target"><code>{target.fork}</code> · <code>{target.base}</code></p>
-      <p>Local echo only. No repository access, model charges or changes. One fix maximum.</p>
-      <LimitsForm disabled={busy || stale || !runs || !!hold} start={start} />
-      <p className="outcome" aria-live="polite" aria-atomic="true">{message}</p>
-    </section>
+    {!stacked && form}
   </div>
 }
 
@@ -127,7 +149,8 @@ function Confirm({ limits, back, confirm }: { limits: Limits; back: () => void; 
     dialog.showModal()
     return () => dialog.close()
   }, [])
-  return <dialog className="confirm" ref={ref} aria-labelledby="confirm-title" aria-describedby="consequence"
+  // Moving the form across the breakpoint would take a nested dialog out of the modal top layer.
+  return createPortal(<dialog className="confirm" ref={ref} aria-labelledby="confirm-title" aria-describedby="consequence"
     onCancel={event => { event.preventDefault(); back() }}>
     <h2 id="confirm-title">Start this run?</h2>
     <p id="consequence">Send one local echo. No repository will be read or changed.</p>
@@ -138,5 +161,5 @@ function Confirm({ limits, back, confirm }: { limits: Limits; back: () => void; 
       <div><dt>Max fixes</dt><dd>{limits.maxFixes}</dd></div>
     </dl>
     <div className="confirm-actions"><button onClick={back}>Back</button><Button onClick={confirm}>Start run</Button></div>
-  </dialog>
+  </dialog>, document.querySelector('main') ?? document.body)
 }

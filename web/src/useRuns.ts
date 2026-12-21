@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { listSize, runList, runView, startRun, target, type Run, type StartRun } from '../../server/src/run-contract'
 
 export type RunAccess = {
@@ -8,7 +8,7 @@ export type RunAccess = {
   cleanupKey: RefObject<string | null>
 }
 
-const options = { cache: 'no-store', credentials: 'same-origin', redirect: 'error' } as const
+export const options = { cache: 'no-store', credentials: 'same-origin', redirect: 'error' } as const
 const feedback = {
   Acknowledged: 'Local echo acknowledged. No repository work was performed.',
   Blocked: 'Blocked. The local echo adapter is unavailable. Nothing was sent.',
@@ -64,7 +64,7 @@ function matches(run: Run, input: StartRun) {
 
 // Both identities and the original snapshot are immutable. Only a newer
 // version can advance Requested, and neither terminal state can be undone.
-function checkRow(run: Run, previous: Run[], pending?: Pending | null) {
+export function checkRow(run: Run, previous: Run[], pending?: Pending | null) {
   if (pending?.input && run.replayKey === pending.replayKey && !matches(run, pending.input)) {
     throw new Error('Different start')
   }
@@ -77,11 +77,19 @@ function checkRow(run: Run, previous: Run[], pending?: Pending | null) {
   }
 }
 
-async function read(signal: AbortSignal, replayKey?: string) {
-  const path = replayKey ? `/api/runs?replayKey=${replayKey}` : '/api/runs'
+export async function readRunResponse(path: string, signal: AbortSignal) {
   const response = await fetch(path, { ...options, signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) })
   if (response.status !== 200) throw response
-  const { runs } = runList.parse(await response.json())
+  return response
+}
+
+export async function readRunJson(path: string, signal: AbortSignal): Promise<unknown> {
+  return (await readRunResponse(path, signal)).json()
+}
+
+async function read(signal: AbortSignal, replayKey?: string) {
+  const path = replayKey ? `/api/runs?replayKey=${replayKey}` : '/api/runs'
+  const { runs } = runList.parse(await readRunJson(path, signal))
   if (replayKey && (runs.length > 1 || runs.some(row => row.replayKey !== replayKey))) {
     throw new Error('Invalid receipt')
   }
@@ -203,15 +211,24 @@ export function useRuns({ csrf, loseAccess, sessionSignal, cleanupKey }: RunAcce
     }
   }, [csrf, loseAccess, sessionSignal, cleanupKey])
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     let active = true
     queueMicrotask(() => { if (active) void sync([]) })
-    return () => {
-      active = false
-      inFlight.current?.abort()
-      inFlight.current = null
-    }
+    return () => { active = false }
   }, [sync])
+
+  useLayoutEffect(() => () => {
+    inFlight.current?.abort()
+    inFlight.current = null
+  }, [sync])
+
+  useLayoutEffect(() => {
+    if (busy) return
+    const timer = window.setInterval(() => {
+      if (!document.hidden && !document.querySelector('dialog[open]')) void sync(runs ?? [])
+    }, 10_000)
+    return () => clearInterval(timer)
+  }, [busy, runs, sync])
 
   const hold = issue ?? (runs?.some(run => run.status === 'Requested') ? 'requested' : null)
   return {

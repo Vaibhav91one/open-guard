@@ -1,7 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Wordmark } from './components/Wordmark'
-import { LocalStatus } from './LocalStatus'
 import { Runs, type RunAccess } from './Runs'
+import { RunDetail } from './RunDetail'
+import type { DetailAccess } from './useRunDetail'
+import { RunLink, RunNavigation } from './RunLink'
 
 type Panel = 'Commands' | 'Keyboard shortcuts'
 
@@ -39,7 +41,9 @@ function SessionExpiry({ expiresAt, deadline }: { expiresAt: number; deadline: n
   return <p className="expiry">Session ends in <time dateTime={new Date(expiresAt).toISOString()}>{remaining}</time></p>
 }
 
-export function Shell({ expiresAt, deadline, ...access }: RunAccess & { expiresAt: number; deadline: number }) {
+export function Shell({ expiresAt, deadline, runId, neverSent, ...access }: RunAccess & {
+  expiresAt: number; deadline: number; runId: string | null; neverSent: DetailAccess['neverSent']
+}) {
   const [panel, setPanel] = useState<Panel | null>(null)
   const [singleKeys, setSingleKeys] = useState(initialSingleKeys)
   const [notice, setNotice] = useState('')
@@ -87,10 +91,12 @@ export function Shell({ expiresAt, deadline, ...access }: RunAccess & { expiresA
 
   return (
     <div className="shell">
-      <a className="skip" href="#runs">Skip to Runs</a>
+      <a className="skip" href="#runs">Skip to {runId ? 'run detail' : 'Runs'}</a>
       <aside className="sidebar">
         <Wordmark />
-        <nav aria-label="Workspace"><a href="#runs" aria-current="page">Runs</a></nav>
+        <nav aria-label="Workspace">
+          {runId ? <RunLink id={null}>Runs</RunLink> : <a href="#runs" aria-current="page">Runs</a>}
+        </nav>
         <SessionExpiry expiresAt={expiresAt} deadline={deadline} />
       </aside>
       <div className="min-w-0">
@@ -104,23 +110,26 @@ export function Shell({ expiresAt, deadline, ...access }: RunAccess & { expiresA
           </button>
         </header>
         <main className="workspace">
-          <h1 id="runs" ref={heading} tabIndex={-1}>Runs</h1>
-          <p className="sr-only" aria-live="polite">{notice}</p>
-          <LocalStatus />
-          <Runs {...access} />
+          <h1 id="runs" ref={heading} tabIndex={-1}>{runId ? 'Run detail' : 'Runs'}</h1>
+          {runId ? <RunDetail id={runId} neverSent={neverSent} csrf={access.csrf} loseAccess={access.loseAccess} sessionSignal={access.sessionSignal} /> : <>
+            <p className="sr-only" aria-live="polite">{notice}</p>
+            <Runs {...access} />
+          </>}
         </main>
       </div>
-      {panel && <CommandDialog panel={panel} onChange={setPanel} singleKeys={singleKeys} onSingleKeysChange={changeSingleKeys} />}
+      {panel && <CommandDialog detail={!!runId} panel={panel} onChange={setPanel} singleKeys={singleKeys} onSingleKeysChange={changeSingleKeys} />}
     </div>
   )
 }
 
-function CommandDialog({ panel, onChange, singleKeys, onSingleKeysChange }: {
+function CommandDialog({ detail, panel, onChange, singleKeys, onSingleKeysChange }: {
+  detail: boolean
   panel: Panel
   onChange: (panel: Panel | null) => void
   singleKeys: boolean
   onSingleKeysChange: (enabled: boolean) => void
 }) {
+  const navigate = useContext(RunNavigation)
   const modal = useRef<HTMLDialogElement>(null)
   const destination = useRef<HTMLElement | null>(null)
   const commands = panel === 'Commands'
@@ -130,8 +139,8 @@ function CommandDialog({ panel, onChange, singleKeys, onSingleKeysChange }: {
     dialog.showModal()
     return () => {
       dialog.close()
-      if (destination.current) destination.current.focus()
-      else if (returnTo instanceof HTMLElement && returnTo !== document.body) returnTo.focus()
+      if (destination.current?.isConnected) destination.current.focus()
+      else if (returnTo instanceof HTMLElement && returnTo !== document.body && returnTo.isConnected) returnTo.focus()
       else document.getElementById('runs')?.focus()
     }
   }, [])
@@ -162,8 +171,8 @@ function CommandDialog({ panel, onChange, singleKeys, onSingleKeysChange }: {
       <h2 id="dialog-title" tabIndex={commands ? undefined : -1}>{panel}</h2>
       {commands ? (
         <ul onKeyDown={move}>
-          <li><button onClick={() => goTo('runs')}>Go to Runs</button></li>
-          <li><button onClick={() => goTo('check-status')}>Go to local status</button></li>
+          <li><button onClick={() => detail ? navigate?.(null) : goTo('runs')}>Go to Runs</button></li>
+          {!detail && <li><button onClick={() => goTo('check-status')}>Go to local status</button></li>}
           <li><button onClick={() => onChange('Keyboard shortcuts')}>Keyboard shortcuts {singleKeys && <kbd aria-hidden="true">?</kbd>}</button></li>
         </ul>
       ) : <>

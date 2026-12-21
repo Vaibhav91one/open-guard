@@ -1,0 +1,60 @@
+# PR4 verification matrix — R10 handoff audit
+
+[Plan](plan.md) · [Scope decision](scope-decision.md) · [README limits](../../../README.md#known-limits)
+
+This audit maps the frozen scope to implementation and completed local records through [R09](r09.md). It does not report R10 test or review results. Evidence comes from injected fixtures, bound loopback fakes and Chrome with device emulation. It does not establish live Omega interoperability, live control or recovery, physical-device coverage, a six-hour run, hosted approval or merge.
+
+## Owner routes and local SQLite history
+
+| Boundary | Expected behavior | Evidence |
+|---|---|---|
+| Owner navigation | `/` and `/runs` link to `/runs/:id`. A locked deep link carries only the canonical local UUID through `/unlock?run=…`. Invalid targets fall back to Runs. Re-unlock after a local restart restores that run, not an arbitrary return URL. | [Site routes](../../../server/src/site.ts) · [Deep links](../../../web/src/RunDetail.test.tsx#L42-L75) · [Restart](../../../e2e/runs.spec.ts#L588-L636) |
+| Detail GET | `GET /api/runs/:id` takes no query. Detail and events require a current owner (401), exact loopback Host and matching Origin if supplied (403). Invalid ID/query: 422; unknown run: 404; known empty history: 200. No-store, no ledger writes. Loading, unavailable and empty are distinct. | [Route tests](../../../server/test/runs.test.ts#L117-L150) · [Empty and error cases](../../../server/test/runs.test.ts#L255-L300) · [UI retry](../../../web/src/RunDetail.test.tsx#L120-L157) |
+| Recent events and log | Newest 100 rows, ascending sequence, literal summaries (≤512 characters), joined by newlines for `log`. Local `crew: []` is not worker evidence. `GET /api/runs/:id/events` takes an optional nonnegative `cursor` (default 0); up to 100 later rows, `nextCursor` at the last published sequence or unchanged on empty. | [Bounds](../../../server/src/run-contract.ts#L4-L41) · [Paging](../../../server/test/runs.test.ts#L277-L332) · [Literal text](../../../web/src/RunDetail.test.tsx#L42-L65) |
+| Start vs. reads | `GET /api/runs` lists the latest 50; `?replayKey=…` selects one start even outside that window. Neither these reads nor event pages contact Omega. Existing `POST /api/runs` is a separate owner/Origin/CSRF-guarded start: 201 Acknowledged, 503 Blocked (not sent) or Requested (unconfirmed). Restart/replay does not dispatch again. | [Guards and lookup](../../../server/test/runs.test.ts#L41-L115) · [Read isolation](../../../server/test/runs.test.ts#L172-L213) · [Start replay](../../../server/test/runs.test.ts#L369-L442) |
+| Refresh and failure | One read at a time per view. Local Requested detail → event page → 2 s delay; no automatic trailing page on terminal detail. Load a disjoint terminal backlog manually. Keep verified rows marked stale on failed or inconsistent reads; drop protected content on current access denial. Stop on missing run/navigation and ignore late replies. Visible list: every 10 s when idle with no dialog open. | [Detail, cursor and list tests](../../../web/src/RunDetail.test.tsx#L159-L484) · [Focus on eviction](../../../e2e/runs.spec.ts#L198-L253) |
+| N3 / N4 | Start first on narrow screens, date and UTC, keyboard order and focus return. General Runs/detail profiles include desktop light/dark, 390 touch, 320 stress, landscape and reduced motion. | [Visual profiles and assertions](../../../e2e/runs-visual.spec.ts#L7-L237) · [320px owner flow](../../../e2e/runs.spec.ts#L588-L636) |
+
+## Optional read-only terminal-echo snapshot
+
+| Boundary | Expected behavior | Evidence |
+|---|---|---|
+| Selection | Only the exact detail GET can use a committed v2 Acknowledged start with matching intent, receipt and owner audit, no checkpoint. Never accept a caller-selected worker ID. Recheck access before trace and publication. Blocked, Requested or inconsistent proof supplies no worker address. | [Ledger proof](../../../server/src/ledger.ts#L140-L154) · [Owner and proof tests](../../../server/test/runs.test.ts#L172-L253) |
+| Transport | With the private token file configured, read JSON at fixed `127.0.0.1:4177`: `GET /studio/v1/runs/{id}`, then `GET /studio/v1/runs/{id}/trace` only after verifying worker and local IDs, entry, echo model and `succeeded` outcome. Shared 2 s budget, 64 KiB per response, at most 100 steps, ask records and spans each. No redirect, retry, thread read, trace-tree or write. No SSE: disconnect can cancel work. | [Reader](../../../server/src/omega.ts#L38-L78) · [Projection](../../../server/src/omega-snapshot.ts) · [Loopback and failure cases](../../../server/test/omega-snapshot.test.ts#L54-L138) |
+| Metadata only | Run status, start/end times and step count; matching trace event count and allowlisted span kinds, statuses and times. Crew counts distinct agents and completed, child-linked `ask_agent` calls, not a roster. No worker IDs, names, labels, payloads, raw logs or live event stream. | [Projection tests](../../../server/test/omega-snapshot.test.ts#L54-L97) · [Separate UI regions](../../../web/src/RunDetail.test.tsx#L88-L118) |
+| Evidence states | Populated and verified zero differ from missing evidence. Invalid trace or crew leaves a partial snapshot with the verified run; absent, unsafe or wrong-run evidence leaves the snapshot unavailable. Local events remain visible. Intercepted detail GETs also cover Requested → acknowledged with a partial snapshot, not active worker polling. | [1440 and emulated 390 states](../../../e2e/runs-visual.spec.ts#L239-L374) · [Transition](../../../e2e/runs-visual.spec.ts#L375-L436) · [R07](r07.md) |
+| Switching runs (React fixture) | While A is Requested, navigating to B aborts A’s second detail GET. The mock still returns a valid populated terminal snapshot for A. No React commit on B’s route shows A’s ID, local event, step count, trace or crew counts. Before the late reply and 20 simulated seconds afterward, B shows its own ID, ledger event and partial snapshot (`Run succeeded · Steps: 3`, trace and crew unavailable). Pause, Resume and Cancel remain disabled. No dialog or alert. | [Populated reply](../../../web/src/RunDetail.test.tsx#L78-L86) · [Abort and commit assertions](../../../web/src/RunDetail.test.tsx#L486-L550) · [View key](../../../web/src/App.tsx#L140-L143) · [Read cleanup](../../../web/src/useRunDetail.ts#L212-L227) · [R09](r09.md) |
+
+## Controls: production refusal vs. local fixtures
+
+**Production:** “Omega has no guarded control call in this build”. [The site supplies no control worker](../../../server/src/site.ts#L11-L12). Neither control POSTs nor the receipt GET are registered, even with a saved receipt; [otherwise authorized requests get 404](../../../server/test/runs.test.ts#L497-L545). Detail carries `Open-Guard-Control-Limit: no-guarded-call`, not a `controls` capability. The [read-only guard](../../../web/src/useRunDetail.ts#L166-L185) rejects an injected capability on that response or a later poll of the same read-only view, even if the later response omits the header. A snapshot cannot authorize an action. See [UI guard tests](../../../web/src/RunControls.test.tsx#L78-L119).
+
+**Tab storage and requests:** [Detail initialization](../../../web/src/useRunDetail.ts#L114-L120) [checks for an existing per-run marker](../../../web/src/controlRequest.ts#L13-L29). With no pending command, [clicking or tapping the disabled buttons](../../../e2e/runs-visual.spec.ts#L437-L487) creates no new marker, opens no dialog and sends neither a POST nor a receipt lookup. The [R09 navigation fixture](../../../web/src/RunDetail.test.tsx#L534-L549) checks the marker read for B, no `setItem` calls and only five GETs: session, A detail, A events, A detail again and B detail.
+
+**Fixtures only:** The following routes and responses use an injected fictional worker or intercepted browser requests. They are not a production API or evidence of Omega accepting commands.
+
+| Local case | Expected behavior | Evidence |
+|---|---|---|
+| Review and reservation | `POST /api/runs/:id/{pause,resume,cancel}` requires owner, exact Origin, CSRF, version, replay key and verified capability. Review the exact run/version; safe dismissal sends nothing. Distinguish a proven pre-reservation refusal (guard 403, validation 422 or exact 409 “Control not reserved”) from an ambiguous conflict, which cannot clear a hold. | [Guards](../../../server/test/runs.test.ts#L676-L719) · [Refusal tests](../../../web/src/RunControls.test.tsx#L274-L326) · [Confirmation](../../../e2e/runs-visual.spec.ts#L543-L585) |
+| Exact ACK and restart | Commit Requested before one dispatch. An ACK must match the run, worker, checkpoint, verb, pre-reservation version, replay key and resulting state (Paused, Running or Cancelled) to commit Acknowledged (200). Lost, invalid or uncommitted receipt: 503 Requested. Ignore even an exact late reply after the 4 s timeout. Replay/reopen preserves the recorded outcome without redispatch. | [Dispatch, timeout and rollback](../../../server/test/runs.test.ts#L721-L880) · [Intercepted Pause 503](../../../e2e/runs-visual.spec.ts#L587-L640) |
+| Read-only reconciliation | Never infer success from POST status or a newer version. Check detail; for a superseded command use owner-only `GET /api/runs/:id/control-receipt?verb=…&version=…&replayKey=…`. Only an exact ACK including the original start key releases that hold. Missing (404) or mismatched proof keeps it; a missing receipt does not mean a missing run. Historical proof grants no current capability and cannot replace a newer Requested state. | [Historical receipt tests](../../../server/test/runs.test.ts#L602-L674) · [Reload](../../../web/src/RunControls.test.tsx#L156-L196) · [Supersession](../../../web/src/RunControls.test.tsx#L328-L414) |
+
+## Completed local review records
+
+Prefixes identify the product/test candidates. The linked records give the full digests and results. R08 and R09 also record separate documentation digests, not digests of this handoff edit.
+
+| Round | Review outcome and evidence boundary |
+|---|---|
+| [R01 `37d14039`](r01.md) | Changes requested: focus lost on eviction; headed 20/21, reduced-motion failure cause unconfirmed. |
+| [R02 `294d987b`](r02.md) | Local PASS: focus restoration and in-app navigation; prior failed resource not identified. |
+| [R03 `5c7f886f`](r03.md) | Local PASS: intercepted Requested and separate Paused/Resume fixtures, not late-ACK recovery. |
+| [R04 `efd1654d`](r04.md) | Disabled controls passed; changes requested for missing read-only worker evidence. |
+| [R05 `ea6033db`](r05.md) | Local PASS for bounded terminal reads with fakes. Layout captures did not show populated snapshots. |
+| [R06 `72b697a4`](r06.md) | Changes requested: row and explanation assertions; four failures each in default and headed browser runs. |
+| [R07 `91eddc39`](r07.md) | Local PASS after assertion repairs: Astra code review and blind Sol visual review. Diff, typecheck, lint, build, 286 Vitest, 86 default and 31 headed browser tests passed. |
+| [R08 `91eddc39`](r08.md) | Documentation changes requested, same product/tests as R07. Astra passed; Sol passed visuals but flagged the distinction between checking for a marker and creating one. Diff, typecheck, lint, build, 286 Vitest, 86 default and 31 headed browser tests passed. |
+| [R09 `35187d45`](r09.md) | Local PASS: Astra and blind Sol. Corrected the marker wording and added the aborted detail GET regression. Diff, typecheck, lint, build, 287 Vitest, 86 default and 31 headed Chrome tests passed. |
+
+[R07](r07.md) records 85 headed PNGs under `hack/out/build/pr4-r07-checks`; Sol examined ten 1440/390 captures. The 390 transition snapshot was below the fold. Sampled axe results had zero violations and one incomplete contrast item each.
+
+[R09](r09.md) records 85 headed PNGs under `hack/out/build/pr4-r09-checks`. Sol reviewed ten captures across desktop 1440 and emulated 390: distinct snapshot states, no horizontal clipping. One contrast item remained incomplete in sampled states. The cross-run timing and ledger assertions come from the React fixture, not screenshots.

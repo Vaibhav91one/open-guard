@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, lstatSync, mkdirSync, openSync, type Stats } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
-import { listSize, maxCostCents, maxMinutes, runView, target, type Run, type StartRun } from './run-contract.js'
-import type { EchoResult } from './omega.js'
+import { DatabaseSync, type SQLOutputValue } from 'node:sqlite'
+import { eventLimit, listSize, maxCostCents, maxMinutes, runEvent, runView, target, type Run, type StartRun } from './run-contract.js'
+import { commandFor, controlView, matchingReceipt, projectControlAck, projectControls, type Command, type Control, type ControlView, type LoopbackWorker } from './control.js'
+import { echoWorkerId, type EchoResult } from './omega.js'
 
 function requirePrivate(entry: Stats, directory = false) {
   const valid = directory ? entry.isDirectory() : entry.isFile() && entry.nlink === 1
@@ -96,14 +97,71 @@ function initialize(db: DatabaseSync) {
 export function createLedger(db: DatabaseSync) {
   initialize(db)
 
+  const runColumns = `runs.id, start_key AS replayKey, created_at AS createdAt, fork, base,
+    minutes, cost_cents AS costCents, max_fixes AS maxFixes, runs.state AS status, version`
+  const withIntent = `SELECT ${runColumns}, omega_run_id, omega_checkpoint_id,
+    intent.action, intent.identity, intent.state AS intentState, omega_ack FROM runs
+    LEFT JOIN effect_intents intent ON intent.id = (SELECT id FROM effect_intents
+      WHERE run_id = runs.id AND action IN ('start', 'pause', 'resume', 'cancel') ORDER BY id DESC LIMIT 1)
+    LEFT JOIN receipts ON intent_id = intent.id`
+
+  function readRun(row: Record<string, SQLOutputValue>) {
+    const { id, replayKey, createdAt, fork, base, minutes, costCents, maxFixes, status, version } = row
+    return runView.parse({ id, replayKey, createdAt, fork, base, limits: { minutes, costCents, maxFixes }, status, version })
+  }
+
   function list(replayKey?: string) {
-    const select = `SELECT id, start_key AS replayKey, created_at AS createdAt, fork, base,
-      minutes, cost_cents AS costCents, max_fixes AS maxFixes, state AS status, version FROM runs`
+    const select = `SELECT ${runColumns} FROM runs`
     const rows = replayKey === undefined
       ? db.prepare(`${select} ORDER BY rowid DESC LIMIT ?`).all(listSize)
       : db.prepare(`${select} WHERE start_key = ?`).all(replayKey)
-    return rows.map(({ minutes, costCents, maxFixes, ...row }) =>
-      runView.parse({ ...row, limits: { minutes, costCents, maxFixes } }))
+    return rows.map(readRun)
+  }
+
+  function detail(id: string, worker?: LoopbackWorker) {
+    // Only the injected fixture needs an intent. Keep it in the same read snapshot as the event window.
+    const source = worker ? withIntent : `SELECT ${runColumns} FROM runs`
+    const rows = db.prepare(`SELECT run.*, sequence, time, step, kind, summary
+      FROM (${source} WHERE runs.id = ?) run LEFT JOIN events ON events.run_id = run.id
+      ORDER BY sequence DESC LIMIT ?`).all(id, eventLimit)
+    const first = rows[0]
+    if (!first) return
+    const events = first.sequence === null ? [] : rows.reverse().map(({ sequence, time, step, kind, summary }) =>
+      runEvent.parse({ sequence, time, step, kind, summary }))
+    const run = readRun(first)
+    const controls = projectControls(run, worker, first)
+    return { run, events, log: events.map(event => event.summary).join('\n'), crew: [], ...(controls && { controls }) }
+  }
+
+  function startFingerprint({ fork, base, limits: { minutes, costCents, maxFixes } }: StartRun) {
+    return createHash('sha256').update(JSON.stringify([fork, base, minutes, costCents, maxFixes])).digest('hex')
+  }
+
+  // The fixed echo only commits a terminal version-2 start. A run column,
+  // uncommitted row or injected checkpoint receipt is not proof on its own.
+  function echoReceipt(run: Run) {
+    if (db.isTransaction || run.status !== 'Acknowledged' || run.version !== 2) return
+    const row = db.prepare(`SELECT ${runColumns}, omega_ack, audit.fingerprint, audit.response FROM runs
+      JOIN effect_intents intent ON intent.run_id = runs.id AND intent.action = 'start'
+        AND intent.identity = runs.start_key AND intent.state = 'Acknowledged'
+      JOIN receipts ON intent_id = intent.id AND omega_ack = runs.omega_run_id
+      JOIN audits audit ON audit.owner = 'owner' AND audit.action = 'start' AND audit.key = runs.start_key
+      WHERE runs.id = ? AND runs.start_key = ? AND runs.omega_checkpoint_id IS NULL`).get(run.id, run.replayKey)
+    if (!row || row.fingerprint !== startFingerprint(run) || JSON.stringify(readRun(row)) !== JSON.stringify(run)) return
+    const saved = runView.parse(JSON.parse(String(row.response)))
+    if (JSON.stringify(saved) !== JSON.stringify(run)) return
+    return echoWorkerId.safeParse(row.omega_ack).data
+  }
+
+  function eventsAfter(id: string, cursor: number) {
+    // Keep the cursor predicate on the join: a known run with no newer rows
+    // still has a result, in the same read snapshot as the bounded page.
+    const rows = db.prepare(`SELECT sequence, time, step, kind, summary
+      FROM runs LEFT JOIN events ON events.run_id = runs.id AND sequence > ?
+      WHERE runs.id = ? ORDER BY sequence ASC LIMIT ?`).all(cursor, id, eventLimit)
+    if (!rows.length) return
+    const events = rows[0]!.sequence === null ? [] : rows.map(row => runEvent.parse(row))
+    return { runId: id, events, nextCursor: events.at(-1)?.sequence ?? cursor }
   }
 
   function event(run: Run, summary: string) {
@@ -114,7 +172,7 @@ export function createLedger(db: DatabaseSync) {
   function reserve(input: StartRun) {
     const { fork, base, limits, replayKey } = input
     const { minutes, costCents, maxFixes } = limits
-    const fingerprint = createHash('sha256').update(JSON.stringify([fork, base, minutes, costCents, maxFixes])).digest('hex')
+    const fingerprint = startFingerprint(input)
     return transaction(db, () => {
       const audit = db.prepare(`SELECT fingerprint, response FROM audits
         WHERE owner = 'owner' AND action = 'start' AND key = ?`).get(replayKey)
@@ -163,5 +221,93 @@ export function createLedger(db: DatabaseSync) {
     })
   }
 
-  return { list, reserve, finish }
+  // The runs.state column describes the start, not the worker's current state.
+  // Advance the local version and append a redacted event at each control boundary.
+  function advance(command: Command, view: ControlView) {
+    const changed = db.prepare(`UPDATE runs SET version = ? WHERE id = ? AND version = ?
+      AND state = 'Acknowledged' AND omega_run_id = ? AND omega_checkpoint_id = ?`)
+      .run(view.version, command.runId, view.version - 1, command.workerId, command.checkpointId)
+    if (changed.changes !== 1) throw new Error('Stale control')
+    db.prepare(`INSERT INTO events SELECT ?, COALESCE(MAX(sequence), 0) + 1, ?, ?, ?, ? FROM events WHERE run_id = ?`)
+      .run(command.runId, new Date().toISOString(), command.verb, view.status,
+        `${command.verb}: ${view.control.state ?? 'Requested'}.`, command.runId)
+  }
+
+  function controlFingerprint({ runId, verb, version }: Control) {
+    return createHash('sha256').update(JSON.stringify([runId, verb, version])).digest('hex')
+  }
+
+  function controlAck(input: Control) {
+    // One indexed candidate per verb at most. A second use of the same control
+    // key, even on another run, is ambiguous. Never consult or dispatch a worker.
+    const rows = db.prepare(`SELECT ${runColumns}, omega_run_id, omega_checkpoint_id,
+      intent.action, intent.identity, intent.state AS intentState, omega_ack, audit.fingerprint, audit.response
+      FROM effect_intents intent JOIN runs ON runs.id = intent.run_id
+      JOIN audits audit ON audit.owner = 'owner' AND audit.action = 'control' AND audit.key = intent.identity
+      LEFT JOIN receipts ON intent_id = intent.id
+      WHERE intent.action IN ('pause', 'resume', 'cancel') AND intent.identity = ? LIMIT 2`).all(input.replayKey)
+    const row = rows[0]
+    if (rows.length !== 1 || !row || row.fingerprint !== controlFingerprint(input)) return
+    return projectControlAck(input, readRun(row), row)
+  }
+
+  function reserveControl(input: Control, worker: LoopbackWorker) {
+    const { runId, verb, version, replayKey } = input
+    // One key space across all three verbs and all runs. Replays precede freshness checks.
+    const fingerprint = controlFingerprint(input)
+    const conflict = { kind: 'conflict' } as const
+    return transaction(db, () => {
+      const audit = db.prepare(`SELECT fingerprint, response FROM audits
+        WHERE owner = 'owner' AND action = 'control' AND key = ?`).get(replayKey)
+      if (audit) {
+        if (audit.fingerprint !== fingerprint) return conflict
+        const view = controlView.parse(JSON.parse(String(audit.response)))
+        if (view.id !== runId || view.control.verb !== verb || view.control.replayKey !== replayKey ||
+            view.version !== version + (view.status === 'Requested' ? 1 : 2)) return conflict
+        return { kind: 'replay', view } as const
+      }
+      const row = db.prepare(`${withIntent} WHERE runs.id = ?`).get(runId)
+      if (!row) return { kind: 'missing' } as const
+      // A successful fixed echo has no checkpoint or active worker receipt.
+      if (row.status !== 'Acknowledged' || !row.omega_checkpoint_id) return conflict
+      const run = readRun(row)
+      const command = run.version === version && commandFor(input, worker, run, row)
+      if (!command) {
+        // Certify only an unused key before reservation. A replay or an intent
+        // missing its audit cannot rule out an earlier dispatch.
+        if (db.prepare(`SELECT 1 FROM effect_intents WHERE action IN ('pause', 'resume', 'cancel') AND identity = ?`)
+          .get(replayKey)) return conflict
+        return { kind: 'refused', control: { ...input, startKey: run.replayKey } } as const
+      }
+
+      const view: ControlView = { ...run, version: version + 1, status: 'Requested', control: { verb, replayKey } }
+      advance(command, view)
+      db.prepare(`INSERT INTO effect_intents (run_id, action, identity, state) VALUES (?, ?, ?, 'Requested')`)
+        .run(runId, verb, replayKey)
+      db.prepare(`INSERT INTO audits VALUES ('owner', 'control', ?, ?, ?)`).run(replayKey, fingerprint, JSON.stringify(view))
+      return { kind: 'reserved', command, view } as const
+    })
+  }
+
+  function finishControl(command: Command, requested: ControlView, reply: unknown) {
+    const receipt = matchingReceipt(command, reply)
+    if (!receipt) return requested
+    return transaction(db, () => {
+      const view: ControlView = { ...requested, status: 'Acknowledged', version: command.version + 2,
+        control: { ...requested.control, state: receipt.state } }
+      advance(command, view)
+      const intent = db.prepare(`UPDATE effect_intents SET state = 'Acknowledged'
+        WHERE run_id = ? AND action = ? AND identity = ? AND state = 'Requested' RETURNING id`)
+        .get(command.runId, command.verb, command.replayKey)
+      if (!intent) throw new Error('Missing control intent')
+      db.prepare('INSERT INTO receipts (intent_id, omega_ack) VALUES (?, ?)').run(intent.id!, JSON.stringify(receipt))
+      const audit = db.prepare(`UPDATE audits SET response = ?
+        WHERE owner = 'owner' AND action = 'control' AND key = ? AND response = ?`)
+        .run(JSON.stringify(view), command.replayKey, JSON.stringify(requested))
+      if (audit.changes !== 1) throw new Error('Missing control audit')
+      return view
+    })
+  }
+
+  return { list, detail, echoReceipt, eventsAfter, reserve, finish, controlAck, reserveControl, finishControl }
 }

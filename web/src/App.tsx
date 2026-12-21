@@ -3,6 +3,8 @@ import { z } from 'zod'
 import { Button } from './components/ui/button'
 import { Wordmark } from './components/Wordmark'
 import { Shell } from './Shell'
+import type { NeverSent } from './controlRequest'
+import { currentRunId, RunNavigation, runsPath } from './RunLink'
 
 const csrf = z.string().min(1)
 const timestamp = z.int().positive().refine(ms => Number.isFinite(new Date(ms).getTime()))
@@ -36,12 +38,14 @@ async function readSession() {
 }
 
 export function App() {
+  const [runId, setRunId] = useState(currentRunId)
   const [session, setSession] = useState<Session | null>(null)
   const [error, setError] = useState('')
   const [checking, setChecking] = useState(false)
   const generation = useRef(0)
   const activeGrant = useRef<Grant | null>(null)
   const cleanupKey = useRef<string | null>(null)
+  const neverSent = useRef<NeverSent>(new Map())
   const inFlight = useRef<Promise<void> | null>(null)
 
   const refresh = useCallback(() => {
@@ -77,11 +81,23 @@ export function App() {
   }, [refresh])
 
   useLayoutEffect(() => {
+    const restore = () => setRunId(currentRunId())
+    window.addEventListener('popstate', restore)
+    return () => window.removeEventListener('popstate', restore)
+  }, [])
+
+  useLayoutEffect(() => {
     if (!session && !error) return
-    const path = session?.unlocked ? '/runs' : '/unlock'
-    document.title = `${session?.unlocked ? 'Runs' : 'Unlock'} · Open Guard`
-    if (location.pathname !== path) history.replaceState(null, '', path)
-  }, [session, error])
+    const path = session?.unlocked ? runsPath(runId) : runId ? `/unlock?run=${runId}` : '/unlock'
+    const title = session?.unlocked ? (runId ? 'Run detail' : 'Runs') : 'Unlock'
+    document.title = `${title} · Open Guard`
+    if (location.pathname + location.search !== path) history.replaceState(null, '', path)
+  }, [session, error, runId])
+
+  function navigate(id: string | null) {
+    history.pushState(null, '', runsPath(id))
+    setRunId(id)
+  }
 
   const controller = session?.unlocked ? session.controller : null
   const endSession = useCallback((message: string) => {
@@ -121,9 +137,11 @@ export function App() {
     endSession(status === 403 ? denied : 'Unlock Open Guard to continue.')
   }, [endSession])
 
-  if (session?.unlocked) return <Shell key={session.view} expiresAt={session.expiresAt}
-    deadline={session.deadline} csrf={session.csrf} loseAccess={loseAccess}
-    sessionSignal={session.controller.signal} cleanupKey={cleanupKey} />
+  if (session?.unlocked) return <RunNavigation.Provider value={navigate}>
+    <Shell key={`${session.view}:${runId}`} runId={runId} expiresAt={session.expiresAt}
+      deadline={session.deadline} csrf={session.csrf} loseAccess={loseAccess}
+      sessionSignal={session.controller.signal} cleanupKey={cleanupKey} neverSent={neverSent} />
+  </RunNavigation.Provider>
   return (
     <main className="unlock">
       <div className="border-b border-(--brand-line) pb-4"><Wordmark /></div>

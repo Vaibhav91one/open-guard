@@ -1,12 +1,14 @@
 import { DatabaseSync } from 'node:sqlite'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import { loopback } from './config.js'
+import type { LoopbackWorker } from './control.js'
 import type { Owner } from './owner.js'
-import type { StartEcho } from './omega.js'
+import type { ReadEcho, StartEcho } from './omega.js'
 import { registerRuns } from './runs.js'
 
 // The app owns the connection, including a connection supplied by a test.
-export function buildServer(owner: Owner, db = new DatabaseSync(':memory:'), startEcho: StartEcho = async () => ({ status: 'Blocked' })) {
+export function buildServer(owner: Owner, db = new DatabaseSync(':memory:'),
+  startEcho: StartEcho = async () => ({ status: 'Blocked' }), worker?: LoopbackWorker, readEcho?: ReadEcho) {
   const app = Fastify({ logger: false })
 
   app.addHook('onClose', async () => {
@@ -49,7 +51,7 @@ export function buildServer(owner: Owner, db = new DatabaseSync(':memory:'), sta
   })
   app.get('/api/session', owner.read)
   app.post('/api/unlock', { bodyLimit: 1024 }, owner.unlock)
-  registerRuns(app, owner, db, startEcho)
+  registerRuns(app, owner, db, startEcho, worker, readEcho)
 
   app.get('/api/health', async (_request, reply) => {
     try {
