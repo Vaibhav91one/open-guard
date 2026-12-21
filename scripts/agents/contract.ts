@@ -1,4 +1,4 @@
-import { isDeepStrictEqual } from 'node:util'
+import { types } from 'node:util'
 
 // R01 has one synthetic run. Each accepted JSON record is an exact constant,
 // not a template populated from the spec, prompt, request or claimed evidence.
@@ -107,11 +107,47 @@ function policy(from: string, route: { to: string; fields: object }) {
   }
 }
 
+// Side-effect-free native brand checks run only after the proxy rejection
+// above and before any property inspection. They reject reparented built-ins
+// that mimic plain records, but this is a bounded JSON-fixture comparator, not
+// containment, authorization or a proof against every exotic object.
+// `types.isCryptoKey` and `types.isKeyObject` are deliberately omitted: on
+// Node 22.18.0 they inspect properties (`Symbol(kKeyObject)` / `Symbol(kKeyType)`)
+// and can invoke caller getters. Observed unsupported objects such as a
+// reparented WeakRef with exact visible data can therefore be accepted.
+function hasBuiltinBrand(value: object): boolean {
+  return types.isDate(value) || types.isRegExp(value) || types.isNativeError(value)
+    || types.isBoxedPrimitive(value) || types.isMap(value) || types.isSet(value)
+    || types.isWeakMap(value) || types.isWeakSet(value) || types.isPromise(value)
+    || types.isAnyArrayBuffer(value) || types.isArrayBufferView(value)
+    || types.isArgumentsObject(value) || types.isModuleNamespaceObject(value)
+    || types.isExternal(value) || types.isMapIterator(value) || types.isSetIterator(value)
+    || types.isGeneratorObject(value) || types.isAsyncFunction(value)
+    || types.isGeneratorFunction(value)
+}
+
+function exactPlainData(value: unknown, pin: unknown, depth = 0, budget = { nodes: 0 }): boolean {
+  if (pin === null || typeof pin !== 'object') return value === pin
+  if (depth > 16 || ++budget.nodes > 64) return false
+  if (value === null || typeof value !== 'object' || types.isProxy(value)
+    || hasBuiltinBrand(value)
+    || Object.getPrototypeOf(value) !== Object.getPrototypeOf(pin)
+    || Array.isArray(value) !== Array.isArray(pin)) return false
+  const keys = Reflect.ownKeys(pin)
+  for (const key of keys) {
+    const field = Object.getOwnPropertyDescriptor(value, key)
+    const expected = Object.getOwnPropertyDescriptor(pin, key)!
+    if (!field || !Object.hasOwn(field, 'value') || field.enumerable !== expected.enumerable
+      || !exactPlainData(field.value, expected.value, depth + 1, budget)) return false
+  }
+  return Reflect.ownKeys(value).length === keys.length
+}
+
 export function acceptsSpec(role: unknown, spec: unknown): boolean {
   const profile = profileFor(role)
   if (!profile) return false
   const { instructions, tool, route } = profile
-  return isDeepStrictEqual(spec, {
+  return exactPlainData(spec, {
     id: role, name: role, model: 'echo', instructions, tools: [tool],
     deniedTools: ['web_search', 'web_fetch', 'file_search', 'code_interpreter', 'image_generation'],
     askPolicy: { from: 'none' }, skills: [], memory: { enabled: false, scopes: [], workingMemory: false },
@@ -122,15 +158,15 @@ export function acceptsSpec(role: unknown, spec: unknown): boolean {
 
 export function acceptsRequest(role: unknown, request: unknown): boolean {
   const profile = profileFor(role)
-  return !!profile && isDeepStrictEqual(request, { tool: profile.tool, input: { ...run, ...profile.input } })
+  return !!profile && exactPlainData(request, { tool: profile.tool, input: { ...run, ...profile.input } })
 }
 
 export function acceptsHandoff(from: unknown, to: unknown, input: unknown): boolean {
   const route = profileFor(from)?.route
-  return !!route && route.to === to && isDeepStrictEqual(input, { ...run, ...route.fields })
+  return !!route && route.to === to && exactPlainData(input, { ...run, ...route.fields })
 }
 
 export function acceptsOutput(role: unknown, output: unknown): boolean {
   const profile = profileFor(role)
-  return !!profile && profile.outputs.some(fields => isDeepStrictEqual(output, { role, ...run, ...fields }))
+  return !!profile && profile.outputs.some(fields => exactPlainData(output, { role, ...run, ...fields }))
 }
