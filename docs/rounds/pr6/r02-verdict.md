@@ -1,0 +1,5 @@
+# PR6 round 02 — Reviewed static integrity slice
+- Exact ordered source/test fingerprint: `a3f040ec86c0ebf58a1a0538f84ae852d960c1bdd446ec2e326453e5094a11b4` on verified PR4 base `8208e1ba6756b8c02d614f86a0e1099a3f3f8210`.
+- R01: both independent reviewers requested changes because the comparison reused the candidate’s own instruction string. See [round 01](r01-addendum.md).
+- R02: **Astra PASS** and **blind Sol PASS**. Five original specs remained unchanged. Astra reproduced both original denials and ran 28 focused tests plus typechecking on both pinned Node versions. Sol independently accepted all five originals, refused 40 altered variations, and verified 28 focused tests, typechecking and lint on both Node 22.18.0 and 26.8.2. The detailed reviews are preserved in the local build evidence.
+- This local checkpoint covers only JSON specs and host-owned static profile validation. It does not grant or dispatch tools. Fixture-only host dispatch and call-count validation, launcher, and remaining acceptance rounds/gates are pending. No browser, actual agent execution, remote effects or hosted checks.
