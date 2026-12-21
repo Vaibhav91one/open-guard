@@ -8,12 +8,12 @@ import { currentReview, decisionReview, reviewGate, reviewRevision, type Review 
 import { transaction } from './ledger.js'
 import type { Owner } from './owner.js'
 
-const runScope = reviewRevision.pick({ runId: true })
-const fixScope = reviewRevision.pick({ runId: true, fixId: true })
+export const runScope = reviewRevision.pick({ runId: true })
+export const fixScope = reviewRevision.pick({ runId: true, fixId: true })
 const identity = reviewRevision.extend({
   replayKey: reviewRevision.shape.runId, choice: z.enum(['approve', 'reject']),
 })
-const decision = identity.extend({
+export const decision = identity.extend({
   // A short single line, not a log. Persist only its exact replay binding.
   reason: z.string().min(1).max(160).regex(/^[\p{L}\p{N} .,;:'()/-]+$/u)
     .refine(text => text === text.trim() && /[\p{L}\p{N}]/u.test(text)),

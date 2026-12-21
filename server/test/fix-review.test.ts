@@ -4,12 +4,14 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import { expect, it, onTestFinished, vi } from 'vitest'
+import { buildFixReviewServer, buildServer } from '../src/app.js'
 import { createFixBroker } from '../src/fix-broker.js'
 import { createFixReview } from '../src/fix-review.js'
 import { installReviewFixture } from '../src/fix-review-fixture.js'
 import { createLedger, openLedger } from '../src/ledger.js'
 import { createOwner } from '../src/owner.js'
 import { target } from '../src/run-contract.js'
+import { buildSite } from '../src/site.js'
 
 const refused = { kind: 'refused' }
 const conflict = { kind: 'conflict' }
@@ -57,7 +59,7 @@ function session(now: number) {
   return { clock, request, owner }
 }
 
-function fixture(db = new DatabaseSync(':memory:')) {
+function seedReview(db = new DatabaseSync(':memory:')) {
   onTestFinished(() => { if (db.isOpen) db.close() })
   const ledger = createLedger(db)
   installReviewFixture(db)
@@ -94,13 +96,18 @@ function fixture(db = new DatabaseSync(':memory:')) {
     connection.prepare('INSERT INTO fixture_reviews VALUES (?, ?, 2, ?, ?, ?, ?, ?)')
       .run(runId, fixId, sha, version, recordedAtMs, JSON.stringify(binding), JSON.stringify(rows))
   }
-  const { owner, request, clock } = session(t + 10)
   const identity = { ...revision, choice: 'approve', replayKey: randomUUID() }
   const input = { ...identity, reason: 'Checked the dependency.' }
-  const connect = (connection: DatabaseSync) => createFixReview(connection, owner, approved)
-  const service = connect(db)
-  const post = (change = {}) => service.decide(request({ ...input, ...change }))
-  return { db, runId, fixId, revision, identity, input, t, row, approved, clock, request, pin, connect, post, ...service }
+  return { db, runId, fixId, revision, identity, input, t, row, approved, pin, patch }
+}
+
+function fixture(connection?: DatabaseSync) {
+  const seed = seedReview(connection)
+  const { owner, request, clock } = session(seed.t + 10)
+  const connect = (db: DatabaseSync) => createFixReview(db, owner, seed.approved)
+  const service = connect(seed.db)
+  const post = (change = {}) => service.decide(request({ ...seed.input, ...change }))
+  return { ...seed, clock, request, connect, post, ...service }
 }
 
 it('projects only the scoped current candidate and requires a live session and loopback even for replay', () => {
@@ -372,3 +379,186 @@ it.each([`DELETE FROM audits WHERE action = 'fix-decision'`,
     expect(['conflict', 'unavailable']).toContain(post().kind)
     expect(writes(db)).toBe(before)
   })
+
+// Exercise the real loopback socket, distinct headers and owner cookie rotation.
+async function reviewApi(mode: 'fixture' | 'server' | 'site' = 'fixture') {
+  const seed = seedReview()
+  const { db, approved, runId, fixId, identity } = seed
+  const clock = vi.fn(() => seed.t + 10)
+  const owner = createOwner('fixture', clock)
+  const app = mode === 'fixture' ? buildFixReviewServer(owner, { db, approvedRunId: approved }) :
+    mode === 'site' ? buildSite(owner, db) : buildServer(owner, db)
+  onTestFinished(async () => { await app.close() })
+  const origin = await app.listen({ host: '127.0.0.1', port: 0 })
+  const sessionUrl = `${origin}/api/session`
+  const challenge = await fetch(sessionUrl)
+  const unlock = await fetch(`${origin}/api/unlock`, {
+    method: 'POST', body: JSON.stringify({ secret: 'fixture' }), headers: {
+      origin, 'content-type': 'application/json', cookie: challenge.headers.get('set-cookie')!.split(';')[0]!,
+      'x-csrf-token': (await challenge.json()).csrf,
+    },
+  })
+  expect(unlock.status).toBe(204)
+  const cookie = unlock.headers.get('set-cookie')!.split(';')[0]!
+  const session = await fetch(sessionUrl, { headers: { cookie } })
+  const auth = { cookie, origin, 'x-csrf-token': (await session.json()).csrf as string }
+  const list = `/api/runs/${runId}/fixes`
+  const detail = `${list}/${fixId}`
+  const decision = `${detail}/decision`
+  const receipt = `${detail}/receipt?intentId=2&version=1&head=${head}&choice=approve&replayKey=${identity.replayKey}`
+  async function check(path: string, status: number, init: RequestInit) {
+    const response = await fetch(origin + path, init)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(response.status, path).toBe(status)
+    return response.json()
+  }
+  const get = (path: string, status = 200, headers: HeadersInit = { cookie }) => check(path, status, { headers })
+  const post = (payload: object, status = 200, headers: Record<string, string> = auth, path = decision) =>
+    check(path, status, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(payload) })
+  return { ...seed, clock, auth, list, detail, decision, receipt, get, post }
+}
+
+it.each(['server', 'site'] as const)('leaves fix routes absent on the ordinary %s even with a seeded ledger', async mode => {
+  const { db, pin, list, detail, receipt, get, post, input } = await reviewApi(mode)
+  pin()
+  const before = writes(db)
+  for (const path of [list, detail, receipt]) expect(await get(path, 404)).toEqual({ error: 'Not found' })
+  expect(await post(input, 404)).toEqual({ error: 'Not found' })
+  expect(writes(db)).toBe(before)
+})
+
+it('serves only the owner’s granted run and exact fix, with bounded no-store projections', async () => {
+  const { db, pin, runId, list, detail, receipt, get, revision, row, patch, auth, fixId } = await reviewApi()
+  expect(await get(list)).toEqual({ kind: 'list', runId, fixes: [] })
+  await get(detail, 404)
+  pin()
+  const before = writes(db)
+  const other = randomUUID()
+  for (const path of [list, detail, receipt]) {
+    await get(path, 401, {})
+    await get(path, 403, { cookie: auth.cookie, origin: 'null' })
+    await get(path.replace(runId, other), 403)
+    await get(path.replace(runId, 'invalid'), 422)
+  }
+  for (const path of [list, detail]) await get(`${path}?path=other`, 422)
+  await get(detail.replace(fixId, other), 404)
+  await get(receipt, 404)
+  const current = { ...revision, gate: { kind: 'passed', analysis: row.analysis, observedAtMs: row.observedAtMs }, historicalReceipt: null }
+  expect(await get(list)).toStrictEqual({ kind: 'list', runId, fixes: [{ ...current, choice: null }] })
+  expect(await get(detail)).toStrictEqual({ kind: 'detail', ...current, patch, receipt: null })
+  expect(writes(db)).toBe(before)
+})
+
+it('fails closed without installing or repairing missing fixture data', async () => {
+  const { db, pin, get, post, list, detail, receipt, input } = await reviewApi()
+  pin()
+  db.exec('DROP TABLE fixture_decisions')
+  const before = writes(db)
+  const error = { error: 'Fix review unavailable' }
+  for (const path of [list, detail, receipt]) expect(await get(path, 503)).toEqual(error)
+  expect(await post(input, 503)).toEqual(error)
+  expect(db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'fixture_decisions'").get()).toBeUndefined()
+  expect(writes(db)).toBe(before)
+})
+
+it('requires the session, Origin, CSRF and a reasoned exact request bound to the route before writing', async () => {
+  const { db, pin, post, auth, decision, input, runId, fixId, detail } = await reviewApi()
+  pin()
+  const before = writes(db)
+  const { cookie, origin, 'x-csrf-token': csrf } = auth
+  const denied: Record<string, string>[] = [{ origin, 'x-csrf-token': csrf }, { cookie, 'x-csrf-token': csrf },
+    { cookie, origin }, { ...auth, origin: 'null' }, { ...auth, 'x-csrf-token': 'wrong' }]
+  for (const headers of denied) await post(input, 403, headers)
+  for (const change of [{ reason: undefined }, { reason: ' ' }, { reason: 'first\nsecond' }, { gate: 'passed' },
+    { choice: 'publish' }, { intentId: '2' }, { version: undefined }, { replayKey: undefined }, { runId: undefined }]) {
+    await post({ ...input, ...change }, 422)
+  }
+  await post({ ...input, reason: 'x'.repeat(1024) }, 413)
+  await post(input, 422, auth, `${decision}?extra=1`)
+  await post(input, 404, auth, `${detail}/gate`)
+  const other = randomUUID()
+  await post(input, 409, auth, decision.replace(fixId, other))
+  await post(input, 409, auth, decision.replace(runId, other))
+  await post({ ...input, runId: other }, 403, auth, decision.replace(runId, other))
+  expect(writes(db)).toBe(before)
+})
+
+it.each(['missing', 'expired'])('blocks approval but records a reasoned rejection with a %s gate', async gate => {
+  const { db, pin, input, identity, t, clock, post, get, detail, receipt } = await reviewApi()
+  const decidedAtMs = gate === 'expired' ? t + 1000 : t + 10
+  clock.mockReturnValue(decidedAtMs)
+  if (gate === 'missing') pin(1, null)
+  else pin()
+  const before = writes(db)
+  expect(await get(detail)).toMatchObject({ gate: { kind: 'blocked' } })
+  await post(input, 409)
+  await post({ ...input, choice: 'reject', reason: '' }, 422)
+  expect(writes(db)).toBe(before)
+  const rejected = { ...identity, choice: 'reject', status: 'Recorded', decidedAtMs }
+  expect(await post({ ...input, choice: 'reject' })).toStrictEqual(rejected)
+  expect(await get(receipt.replace('approve', 'reject'))).toStrictEqual(rejected)
+  await post(input, 409)
+})
+
+it('approves only the current exact revision with fresh passing evidence', async () => {
+  const { db, pin, row, t, input, identity, get, detail, post } = await reviewApi()
+  pin(1, [{ ...row, verdict: 'red' }])
+  await post(input, 409)
+  pin(2, [{ ...row, observedAtMs: t + 3 }])
+  const before = writes(db)
+  const current = { ...input, version: 2 }
+  for (const change of [{ version: 1 }, { intentId: 1 }, { head: 'd'.repeat(40) }]) {
+    await post({ ...current, ...change }, 409)
+    await post({ ...current, ...change, choice: 'reject' }, 409)
+  }
+  expect(writes(db)).toBe(before)
+  const receipt = { ...identity, version: 2, status: 'Recorded', decidedAtMs: t + 10 }
+  expect(await post(current)).toStrictEqual(receipt)
+  expect(await get(detail)).toMatchObject({ version: 2, receipt, historicalReceipt: null })
+  expect(db.prepare('SELECT COUNT(*) AS n FROM receipts').get()?.n).toBe(2)
+})
+
+it('keeps a historical rejection final even after the current gate passes on a writable ledger', async () => {
+  const { db, pin, input, identity, t, get, detail, post } = await reviewApi()
+  pin(1, null)
+  const rejected = { ...identity, choice: 'reject', status: 'Recorded', decidedAtMs: t + 10 }
+  expect(await post({ ...input, choice: 'reject' })).toStrictEqual(rejected)
+  pin(2)
+  const before = writes(db)
+  expect(await get(detail)).toMatchObject({ version: 2, gate: { kind: 'passed' }, receipt: null, historicalReceipt: rejected })
+  await post({ ...input, version: 2, replayKey: randomUUID() }, 409)
+  expect(await post({ ...input, choice: 'reject' })).toStrictEqual(rejected)
+  expect(writes(db)).toBe(before)
+})
+
+it('recovers the exact authenticated receipt after refresh without reopening the decision slot or writing', async () => {
+  const { db, pin, input, identity, t, clock, post, get, list, detail, receipt, auth, approved } = await reviewApi()
+  pin()
+  const saved = { ...identity, status: 'Recorded', decidedAtMs: t + 10 }
+  expect(await post(input)).toStrictEqual(saved)
+  pin(2, [])
+  clock.mockReturnValue(t + 2000)
+  db.exec('PRAGMA query_only = ON')
+  const before = writes(db)
+  const current = { version: 2, gate: { kind: 'blocked' }, historicalReceipt: saved }
+  expect(await get(detail)).toMatchObject({ ...current, receipt: null })
+  expect(await get(list)).toMatchObject({ fixes: [{ ...current, choice: null }] })
+  for (const path of [`${detail}/receipt`, `${receipt}&reason=other`, `${receipt}&version=1`,
+    receipt.replace('version=1', 'version=01'), receipt.replace('intentId=2', 'intentId=2e0')]) await get(path, 422)
+  for (const [key, value] of [['choice', 'reject'], ['version', 2], ['intentId', 1],
+    ['head', 'd'.repeat(40)], ['replayKey', randomUUID()]] as const) {
+    await get(receipt.replace(`${key}=${identity[key]}`, `${key}=${value}`), 409)
+    await post({ ...input, [key]: value }, 409)
+  }
+  await post({ ...input, reason: 'Another reason.' }, 409)
+  await post({ ...input, version: 2, choice: 'reject', replayKey: randomUUID() }, 409)
+  await post(input, 403, { ...auth, 'x-csrf-token': 'wrong' })
+  approved.mockReturnValueOnce(undefined)
+  await post(input, 403)
+  expect(await get(receipt)).toStrictEqual(saved)
+  expect(await post(input)).toStrictEqual(saved)
+  clock.mockReturnValue(Number.MAX_SAFE_INTEGER)
+  await get(receipt, 401)
+  await post(input, 403)
+  expect(writes(db)).toBe(before)
+})
