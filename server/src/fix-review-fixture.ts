@@ -3,14 +3,9 @@ import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { fixtureGateBinding, fixtureGateObservation } from './candidate-gate.js'
 import { verifiedFixtureDraft } from './fix-broker.js'
-import { fixProposal } from './fix-policy.js'
+import { reviewRevision } from './fix-review-contract.js'
 import { transaction } from './ledger.js'
 
-const patch = fixProposal.shape.patch.shape
-export const reviewRevision = z.strictObject({
-  runId: patch.runId, fixId: patch.runId, intentId: z.int().positive(),
-  head: patch.baseSha, version: z.int().positive(),
-})
 const snapshot = reviewRevision.extend({ recordedAtMs: z.int().nonnegative() })
 
 // Opt-in on a synthetic ledger only. The trusted fixture supplies complete
@@ -76,6 +71,15 @@ export function decisionReview(db: DatabaseSync, current: Review, version: numbe
 function decode(value: unknown) {
   if (typeof value !== 'string' || value.length > 4096) return
   try { return JSON.parse(value) as unknown } catch { return }
+}
+
+// Display lifetime only, read in the same snapshot as the verified detail.
+// No browser clock, new freshness policy or change to the recorded proof.
+export function remainingReviewMs(db: DatabaseSync, { revision }: Review, now: number) {
+  const row = db.prepare('SELECT binding FROM fixture_reviews WHERE run_id = ? AND version = ?')
+    .get(revision.runId, revision.version)
+  const { maxEvidenceAgeMs, headObservedAtMs } = fixtureGateBinding.parse(decode(row?.binding))
+  return maxEvidenceAgeMs - (now - headObservedAtMs)
 }
 
 const blocked = { kind: 'blocked' } as const

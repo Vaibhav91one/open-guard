@@ -4,14 +4,15 @@ import { Button } from './components/ui/button'
 import { Wordmark } from './components/Wordmark'
 import { Shell } from './Shell'
 import type { NeverSent } from './controlRequest'
-import { currentRunId, RunNavigation, runsPath } from './RunLink'
+import { currentRoute, RunNavigation, runsPath } from './RunLink'
+import { fixtureRunHeader, reviewRevision } from '../../server/src/fix-review-contract'
 
 const csrf = z.string().min(1)
 const timestamp = z.int().positive().refine(ms => Number.isFinite(new Date(ms).getTime()))
 const locked = z.object({ unlocked: z.literal(false), csrf: csrf.nullable() })
 const unlocked = z.object({ unlocked: z.literal(true), csrf, expiresAt: timestamp, serverNow: timestamp })
 const sessionSchema = z.discriminatedUnion('unlocked', [locked, unlocked])
-type Grant = z.infer<typeof unlocked> & { deadline: number; view: number; controller: AbortController }
+type Grant = z.infer<typeof unlocked> & { deadline: number; view: number; controller: AbortController; fixtureRun?: string }
 type Session = z.infer<typeof locked> | Grant
 const request = { cache: 'no-store', credentials: 'same-origin', redirect: 'error' } as const
 const unavailable = 'Could not verify your session. Check the local server and try again.'
@@ -30,7 +31,8 @@ async function readSession() {
       const remaining = session.expiresAt - session.serverNow
       const deadline = started + remaining
       if (remaining > 0 && remaining <= 8 * 3600_000 && deadline > performance.now()) {
-        return { session: { ...session, deadline }, error: '' }
+        const fixtureRun = reviewRevision.shape.runId.safeParse(response.headers.get(fixtureRunHeader)).data
+        return { session: { ...session, deadline, fixtureRun }, error: '' }
       }
     }
   } catch { /* Never display response bodies or network exception text. */ }
@@ -38,7 +40,7 @@ async function readSession() {
 }
 
 export function App() {
-  const [runId, setRunId] = useState(currentRunId)
+  const [{ runId, fixId }, setRoute] = useState<{ runId: string | null; fixId?: string }>(currentRoute)
   const [session, setSession] = useState<Session | null>(null)
   const [error, setError] = useState('')
   const [checking, setChecking] = useState(false)
@@ -58,7 +60,8 @@ export function App() {
       // Invalidate the old view before React commits its replacement. An ordinary
       // focus recheck of the same grant must not cancel a start or reset a draft.
       const previous = activeGrant.current
-      if (session?.unlocked && previous && previous.csrf === session.csrf && previous.expiresAt === session.expiresAt) {
+      if (session?.unlocked && previous && previous.csrf === session.csrf && previous.expiresAt === session.expiresAt &&
+          previous.fixtureRun === session.fixtureRun) {
         activeGrant.current = { ...previous, deadline: Math.min(previous.deadline, session.deadline) }
       } else {
         previous?.controller.abort()
@@ -81,22 +84,26 @@ export function App() {
   }, [refresh])
 
   useLayoutEffect(() => {
-    const restore = () => setRunId(currentRunId())
+    const restore = () => setRoute(currentRoute())
     window.addEventListener('popstate', restore)
     return () => window.removeEventListener('popstate', restore)
   }, [])
 
+  const synthetic = session?.unlocked && session.fixtureRun === runId
+  const reviewId = synthetic ? fixId : undefined
   useLayoutEffect(() => {
     if (!session && !error) return
-    const path = session?.unlocked ? runsPath(runId) : runId ? `/unlock?run=${runId}` : '/unlock'
-    const title = session?.unlocked ? (runId ? 'Run detail' : 'Runs') : 'Unlock'
+    const unlock = runId ? `/unlock?run=${runId}${fixId ? `&fix=${fixId}` : ''}` : '/unlock'
+    const path = session?.unlocked ? runsPath(runId, reviewId) : unlock
+    const title = session?.unlocked ? (reviewId ? 'Fix review' : runId ? 'Run detail' : 'Runs') : 'Unlock'
     document.title = `${title} · Open Guard`
     if (location.pathname + location.search !== path) history.replaceState(null, '', path)
-  }, [session, error, runId])
+    if (session?.unlocked && fixId && !reviewId) setRoute({ runId })
+  }, [session, error, runId, fixId, reviewId])
 
-  function navigate(id: string | null) {
-    history.pushState(null, '', runsPath(id))
-    setRunId(id)
+  function navigate(id: string | null, fix?: string) {
+    history.pushState(null, '', runsPath(id, fix))
+    setRoute({ runId: id, fixId: fix })
   }
 
   const controller = session?.unlocked ? session.controller : null
@@ -138,7 +145,7 @@ export function App() {
   }, [endSession])
 
   if (session?.unlocked) return <RunNavigation.Provider value={navigate}>
-    <Shell key={`${session.view}:${runId}`} runId={runId} expiresAt={session.expiresAt}
+    <Shell key={`${session.view}:${runId}:${reviewId}`} runId={runId} fixId={reviewId} synthetic={synthetic} expiresAt={session.expiresAt}
       deadline={session.deadline} csrf={session.csrf} loseAccess={loseAccess}
       sessionSignal={session.controller.signal} cleanupKey={cleanupKey} neverSent={neverSent} />
   </RunNavigation.Provider>

@@ -32,7 +32,7 @@ h2 { font-size: 1.25rem; }
   font-weight: var(--brand-weight-label);
 }
 
-.unlock input, .limits input {
+.unlock input, .limits input, .decision input {
   width: 100%;
   min-height: 44px;
   padding: .5rem .75rem;
@@ -199,6 +199,33 @@ kbd {
   border-radius: var(--brand-radius);
   padding-inline: .5rem;
 }
+.fix-list { border-top: var(--rule); padding-block: 1rem; }
+.fix-list ul { margin-top: .75rem; }
+.fix-review h2 code { display: block; font-size: 1rem; letter-spacing: normal; margin-top: .5rem; }
+.fix-review .destructive {
+  border: 1px solid currentColor;
+  border-radius: var(--brand-radius);
+  padding: .5rem 1rem;
+  background: transparent;
+}
+.fix-versions { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; margin-top: .75rem; }
+.fix-versions > div { display: flex; gap: .5rem; }
+.fix-versions dt { font-weight: var(--brand-weight-label); }
+.fix-review pre > code { display: block; }
+.fix-review pre {
+  max-height: min(16rem, 50dvh);
+  overflow: auto;
+  white-space: pre-wrap;
+  padding: .75rem;
+  margin-block: 1rem;
+  border-block: var(--rule);
+  background: var(--brand-panel);
+}
+.fix-review .run-controls [role="status"]:not(:empty) { border-top: var(--rule); padding-top: .75rem; }
+.decision label { display: block; margin-block: 1rem .5rem; font-weight: var(--brand-weight-label); }
+.decision input[aria-invalid="true"] { border-color: var(--brand-blocked); }
+.decision .confirm-actions { gap: .75rem; }
+.decision .confirm-actions button:last-child { max-width: 100%; font-family: monospace; }
 .events ol { margin-top: 1rem; }
 .events li { border-top: var(--rule); padding-block: 1rem; }
 .event-meta { color: var(--brand-muted); font-size: .875rem; margin-bottom: .25rem; }

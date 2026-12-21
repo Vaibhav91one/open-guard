@@ -4,20 +4,14 @@ import { isDeepStrictEqual } from 'node:util'
 import type { FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { loopback } from './config.js'
-import { currentReview, decisionReview, reviewGate, reviewRevision, type Review } from './fix-review-fixture.js'
+import { decision, identity, reviewRevision } from './fix-review-contract.js'
+import { currentReview, decisionReview, remainingReviewMs, reviewGate, type Review } from './fix-review-fixture.js'
 import { transaction } from './ledger.js'
 import type { Owner } from './owner.js'
 
 export const runScope = reviewRevision.pick({ runId: true })
 export const fixScope = reviewRevision.pick({ runId: true, fixId: true })
-const identity = reviewRevision.extend({
-  replayKey: reviewRevision.shape.runId, choice: z.enum(['approve', 'reject']),
-})
-export const decision = identity.extend({
-  // A short single line, not a log. Persist only its exact replay binding.
-  reason: z.string().min(1).max(160).regex(/^[\p{L}\p{N} .,;:'()/-]+$/u)
-    .refine(text => text === text.trim() && /[\p{L}\p{N}]/u.test(text)),
-})
+export { decision }
 type Identity = z.infer<typeof identity>
 const refused = { kind: 'refused' } as const
 const conflict = { kind: 'conflict' } as const
@@ -160,7 +154,9 @@ export function createFixReview(db: DatabaseSync, owner: Owner, approvedRunId: (
   function detail(request: FastifyRequest, scope: unknown) {
     return read(request, fixScope, scope, (_, review, time) => {
       if (!review) return missing
-      return { kind: 'detail', ...state(review, time), patch: review.patch } as const
+      const view = state(review, time)
+      const remainingMs = view.gate.kind === 'blocked' ? null : remainingReviewMs(db, review, time)
+      return { kind: 'detail', ...view, patch: review.patch, remainingMs } as const
     })
   }
 

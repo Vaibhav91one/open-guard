@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { createFixReview, decision, fixScope, runScope } from './fix-review.js'
+import { reviewWindowHeader } from './fix-review-contract.js'
 import type { Owner } from './owner.js'
 
 const list = '/api/runs/:runId/fixes'
@@ -15,8 +16,12 @@ const receiptOptions = decision.omit({ runId: true, fixId: true, reason: true })
 type Review = ReturnType<typeof createFixReview>
 function respond(reply: FastifyReply, result: ReturnType<Review[keyof Review]>) {
   switch (result.kind) {
-    case 'list':
-    case 'detail': return reply.send(result)
+    case 'list': return reply.send(result)
+    case 'detail': {
+      const { remainingMs, ...detail } = result
+      if (remainingMs !== null) reply.header(reviewWindowHeader, remainingMs)
+      return reply.send(detail)
+    }
     case 'recorded':
     case 'replay':
     case 'receipt': return reply.send(result.receipt)
