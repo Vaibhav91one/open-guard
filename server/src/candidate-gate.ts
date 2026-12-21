@@ -22,6 +22,9 @@ const observation = key.extend({
   verdict: z.enum(['passed', 'red']), observedAtMs: time,
 })
 
+// The local review ledger validates the original fixture data, not a cached check result.
+export { binding as fixtureGateBinding, observation as fixtureGateObservation }
+
 type Host = { current: () => unknown; nowMs: () => number }
 type ReadFixture = (query: Readonly<z.infer<typeof key>>, signal: AbortSignal) => Promise<unknown>
 type Attempt = {

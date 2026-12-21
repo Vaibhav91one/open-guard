@@ -149,6 +149,24 @@ function lookup(db: DatabaseSync, input: Intent) {
   return { kind: 'replay', reservation: result } as const
 }
 
+// Internal ledger projection for an already owner-scoped review snapshot. Rebuild
+// the original input from the locked evidence, then require the broker's full
+// agreement, fingerprint and unique committed synthetic receipt, not just a head.
+export function verifiedFixtureDraft(db: DatabaseSync, runId: string) {
+  const row = db.prepare(`SELECT i.identity, a.response FROM effect_intents i
+    JOIN audits a ON a.action = 'fix' AND a.owner = 'owner' AND a.key = i.run_id
+    WHERE i.run_id = ? AND i.action = 'fix'`).get(runId)
+  const saved = readAuthorization(row?.response)
+  if (!saved || saved.evidence.expected.runId !== runId) return
+  const input = intent.safeParse({ replayKey: row?.identity,
+    proposal: { action: 'propose-dependency-update', patch: saved.evidence.expected } }).data
+  if (!input) return
+  const record = lookup(db, input)
+  if (record.kind === 'replay') {
+    return { draft: record.reservation, patch: input.proposal.patch, reservedAtMs: saved.reservedAtMs }
+  }
+}
+
 // Injection only. Neither operation has a dispatch capability or a gate.
 export function createFixBroker(db: DatabaseSync, host: FixHost) {
   function read(input: Intent) {
