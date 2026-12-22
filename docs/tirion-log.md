@@ -138,3 +138,7 @@ Redacted prompt and outcome log. Tests used owner-local synthetic data; no crede
 - PR4 R08: Configured Astra route requested for the narrow documentation and evidence audit; no fallback override.
 
 - PR4 R09: Configured Astra route requested for isolated lifecycle regression evidence and the precise no-new-marker wording from R08 review.
+
+## PR7 Ops and recovery
+
+- R01 (redacted): Requested only a pure synthetic usage policy. Verified consumption at 50% or more refuses a new start; at 80% or more it also requests a stop for an already-running fixture. Invalid or unverified evidence sets both flags. No dispatch or live integration. Local builder checks on Node 22.18.0 and 26.8.2 each passed 13/13 tests, scoped typecheck and lint under network denial. See `docs/rounds/pr7/r01.md` for the pinned candidate and setup limits. Both blind reviews remain pending.
